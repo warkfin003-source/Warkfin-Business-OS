@@ -1,0 +1,96 @@
+# Warkfin Business OS — v0.3.0 development / pilot build
+
+A local-first operations application for **Warkfin ICT Center**.
+
+**Business identity**
+- Name: Warkfin ICT Center
+- Tagline: Now Made Easy @ Warkfin ICT Center — UNICAL
+- Location: Malabor, Behind Hall 6 (Female Hostel), UNICAL
+- WhatsApp / Call: 08166017588
+- Public sign-off: Rt. Hon. Warkfin Emmanuel
+
+## Included in this build
+
+- React + Vite interface and Express API.
+- Local SQLite database and persistent SQLite-backed login sessions.
+- Owner and staff sign-in, individual staff accounts and role-based access.
+- Customer records, service catalogue, job tickets, job status and staff assignment.
+- Payment recording and payment history.
+- Printable payment receipts (browser print dialog; save as PDF is available in the browser).
+- Owner-only expense recording.
+- Owner-editable service names, categories, units, prices and availability.
+- UNICAL, JAMB, NYSC, academic, professional and general ICT service catalogue seeded idempotently.
+- Daily activity reports, a cashbook and a report-summary API.
+- Inventory catalogue, stock-on-hand ledger and manual stock adjustments.
+- Supplier directory and stock purchase recording (purchases automatically increase stock).
+- Audited payment refunds; original payment records are retained and refund totals cannot exceed the original payment.
+- SQLite online backup command.
+- Responsive desktop/tablet/mobile layout.
+
+The seeded catalogue includes the existing ICT services plus the services requested for UNICAL, JAMB, NYSC, academic work, professional documents, NIN, WAEC/NECO and other registrations. Prices start at ₦0 and must be set by the owner before use; no prices have been invented.
+
+## Important status
+
+This is a **development / pilot build, not a fully completed accounting package**. The owner must test every workflow with sample data and verify backups before live business use. Full double-entry accounting, accounts payable settlement for supplier credit purchases, payroll, tax handling, automated backup scheduling, guided restore workflow, granular staff permissions, and secure remote access are not yet implemented. Stock purchases and refunds are operational records, not a complete accounting ledger. The report's operating difference is cash received minus recorded expenses; it is not audited net profit.
+
+Do not use it as the sole official accounting record until the remaining controls and tests have been completed. Do not expose the application directly to the public internet.
+
+## Requirements
+
+- Windows 10/11 64-bit
+- Node.js 20 LTS or later (the source was previously tested by the owner with Node 26)
+- 8 GB RAM minimum; 16 GB recommended
+- Trusted local network for the five-computer pilot
+
+## Install / update on Windows
+
+1. Keep a separate copy of your existing `data` folder and `.env` file. Never replace them with files from a source ZIP.
+2. Extract this project to a new folder, or back up your current source folder before replacing source files.
+3. Copy your existing `.env` into the new project folder. Do not share it.
+4. Open PowerShell in the project folder and run:
+
+```powershell
+npm.cmd install
+npm.cmd run build
+$env:NODE_ENV = "production"
+npm.cmd start
+```
+
+5. Open `http://localhost:3001` on the host computer.
+
+For development, run `npm.cmd run dev` and open `http://localhost:5173`.
+
+## Owner login
+
+Use the owner email and password already stored in your existing database. The bootstrap variables in `.env` create an owner only when the database has no owner; editing them later does not reset an existing password. Never delete `data/warkfin.sqlite` to fix a login issue.
+
+## Backup
+
+The built-in SQLite online backup command can run while the application is open. In PowerShell:
+
+```powershell
+npm.cmd run backup
+```
+
+Backups are written to `data/backups` by default. Copy backups to an external drive regularly. Keep the original database and backups safe. Restore must be performed only after stopping the server; a guided restore interface is not included yet.
+
+## Version 0.3 modules
+
+- Inventory: products, SKU, category, unit, cost/selling price, reorder level and stock balance. Stock balances are calculated from the movement ledger.
+- Stock adjustments: owner-only stock-in / stock-out entries with reference and reason. Negative stock is blocked.
+- Suppliers: supplier contact directory.
+- Purchases: records supplier, product, quantity, unit cost and payment method; updates stock in one database transaction. Credit purchases are excluded from cash paid-out until actually settled (settlement tracking is not yet available).
+- Refunds: owner-only refund records tied to original payments; cannot exceed the remaining refundable amount. Original payments are retained.
+- Cashbook: receipts, expenses, purchases paid immediately and refunds, with daily totals. This is a cash movement summary, not double-entry accounting.
+
+## Five-computer local network pilot
+
+- Keep the host laptop and four staff computers on the same trusted private LAN.
+- Find the host IPv4 address using `ipconfig`.
+- Open `http://HOST-IP:3001` from staff computers after starting production mode.
+- Allow Node.js through Windows Defender Firewall only on the Private network when prompted.
+- Do not configure router port forwarding or expose ports 3001/5173 to the public internet.
+
+## Data protection
+
+Do not store customer passwords, BVN, NIN values, passport scans or other sensitive identity documents in this starter. Use one login per staff member. Protect the host laptop and external backups. Never upload `.env`, `data/` or customer records to a public repository.

@@ -1,0 +1,10 @@
+{
+  "name": "Warkfin Business OS",
+  "short_name": "Warkfin OS",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#071522",
+  "theme_color": "#071522",
+  "description": "Warkfin ICT Center business management system",
+  "icons": []
+}

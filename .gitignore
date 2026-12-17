@@ -1,0 +1,21 @@
+node_modules/
+client/node_modules/
+client/dist/
+.env
+data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+.DS_Store
+
+# Local build output and temporary files
+dist/
+*.before-wasm-*
+
+# Local secrets and environment files
+.env.*
+!.env.example
+
+# Archives and logs
+*.zip
+*.log
