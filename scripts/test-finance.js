@@ -1,0 +1,48 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), "warkfin-finance-test-"));
+process.env.DATABASE_FILE = path.join(temp, "finance-test.sqlite");
+process.env.BOOTSTRAP_OWNER_NAME = "Test Owner";
+process.env.BOOTSTRAP_OWNER_EMAIL = "test-owner@warkfin.local";
+process.env.BOOTSTRAP_OWNER_PASSWORD = "Temporary-Test-Password-123!";
+const db = require("../server/db");
+
+try {
+  const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(x => x.name);
+  for (const name of ["bank_accounts", "credit_sales", "debt_payments"]) assert(tables.includes(name), "Missing table: " + name);
+  for (const [table, column] of [["payments","account_id"],["payments","terminal_provider"],["expenses","account_id"],["purchases","account_id"],["payment_refunds","account_id"]]) {
+    const cols = db.prepare("PRAGMA table_info(" + table + ")").all().map(x => x.name);
+    assert(cols.includes(column), "Missing migrated column " + table + "." + column);
+  }
+
+  const account = db.prepare("INSERT INTO bank_accounts(bank_name,account_name,account_number,opening_balance) VALUES(?,?,?,?)")
+    .run("Test Bank", "Warkfin ICT Center", "0123456789", 100);
+  const owner = db.prepare("SELECT id FROM users WHERE role='owner'").get();
+  const customer = db.prepare("INSERT INTO customers(name,created_by) VALUES(?,?)").run("Test Customer", owner.id);
+  const payment = db.prepare("INSERT INTO payments(customer_id,amount,method,received_by,account_id,terminal_provider) VALUES(?,?,?,?,?,?)")
+    .run(customer.lastInsertRowid, 1000, "transfer", owner.id, account.lastInsertRowid, null);
+  db.prepare("INSERT INTO expenses(description,category,amount,method,recorded_by,account_id) VALUES(?,?,?,?,?,?)")
+    .run("Test expense", "Test", 100, "transfer", owner.id, account.lastInsertRowid);
+  db.prepare("INSERT INTO payment_refunds(payment_id,amount,reason,method,refunded_by,account_id) VALUES(?,?,?,?,?,?)")
+    .run(payment.lastInsertRowid, 50, "Test refund", "transfer", owner.id, account.lastInsertRowid);
+  const sale = db.prepare("INSERT INTO credit_sales(invoice_no,customer_id,description,total,created_by) VALUES(?,?,?,?,?)")
+    .run("CR-TEST-00001", customer.lastInsertRowid, "Test credit sale", 500, owner.id);
+  db.prepare("INSERT INTO debt_payments(credit_sale_id,amount,method,account_id,received_by) VALUES(?,?,?,?,?)")
+    .run(sale.lastInsertRowid, 200, "transfer", account.lastInsertRowid, owner.id);
+
+  const balance = db.prepare("SELECT a.opening_balance+COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.account_id=a.id AND p.method IN ('transfer','pos')),0)+COALESCE((SELECT SUM(d.amount) FROM debt_payments d WHERE d.account_id=a.id AND d.method IN ('transfer','pos')),0)-COALESCE((SELECT SUM(e.amount) FROM expenses e WHERE e.account_id=a.id AND e.method IN ('transfer','pos')),0)-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.account_id=a.id AND r.method IN ('transfer','pos')),0) balance FROM bank_accounts a WHERE a.id=?").get(account.lastInsertRowid).balance;
+  assert.equal(balance, 1150, "Bank account balance calculation is incorrect");
+  assert.equal(db.prepare("SELECT total-COALESCE(SUM(amount),0) balance FROM credit_sales d LEFT JOIN debt_payments p ON p.credit_sale_id=d.id WHERE d.id=? GROUP BY d.id").get(sale.lastInsertRowid).balance, 300);
+
+  db.close();
+  delete require.cache[require.resolve("../server/db")];
+  const reopened = require("../server/db");
+  assert.equal(reopened.prepare("SELECT COUNT(*) n FROM bank_accounts").get().n, 1, "Migration must be safe on a second startup");
+  reopened.close();
+  console.log("Finance schema, bank balance, debt balance and repeat-startup checks passed.");
+} finally {
+  try { fs.rmSync(temp, { recursive: true, force: true }); } catch {}
+}
