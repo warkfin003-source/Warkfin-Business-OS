@@ -71,7 +71,7 @@ app.post("/api/auth/change-password", requireAuth, (req,res)=>{
 
 app.get("/api/dashboard", requireAuth, (req,res) => {
   const today = new Date().toISOString().slice(0,10);
-  const sales = db.prepare("SELECT COALESCE((SELECT SUM(amount) FROM payments WHERE date(created_at)=?),0)-COALESCE((SELECT SUM(amount) FROM payment_refunds WHERE date(created_at)=?),0) total").get(today,today).total;
+  const sales = db.prepare("SELECT COALESCE((SELECT SUM(amount) FROM payments WHERE date(created_at)=?),0)-COALESCE((SELECT SUM(amount) FROM payment_refunds WHERE date(created_at)=?),0)+COALESCE((SELECT SUM(amount) FROM debt_payments WHERE date(created_at)=?),0) total").get(today,today,today).total;
   const expenses = db.prepare("SELECT COALESCE(SUM(amount),0) total FROM expenses WHERE date(created_at)=?").get(today).total;
   const jobs = db.prepare("SELECT COUNT(*) n FROM jobs WHERE date(created_at)=?").get(today).n;
   const pending = db.prepare("SELECT COUNT(*) n FROM jobs WHERE status IN ('received','in_progress','ready')").get().n;
@@ -298,7 +298,7 @@ app.patch("/api/staff/:id/active", requireAuth, requireOwner, (req,res)=>{
 app.get("/api/reports/summary", requireAuth, requireOwner, (req,res)=>{
   const from=req.query.from||new Date().toISOString().slice(0,10);
   const to=req.query.to||from;
-  const income=db.prepare("SELECT COALESCE((SELECT SUM(amount) FROM payments WHERE date(created_at) BETWEEN ? AND ?),0)-COALESCE((SELECT SUM(amount) FROM payment_refunds WHERE date(created_at) BETWEEN ? AND ?),0) total,(SELECT COUNT(*) FROM payments WHERE date(created_at) BETWEEN ? AND ?) count").get(from,to,from,to,from,to);
+  const income=db.prepare("SELECT COALESCE((SELECT SUM(amount) FROM payments WHERE date(created_at) BETWEEN ? AND ?),0)-COALESCE((SELECT SUM(amount) FROM payment_refunds WHERE date(created_at) BETWEEN ? AND ?),0)+COALESCE((SELECT SUM(amount) FROM debt_payments WHERE date(created_at) BETWEEN ? AND ?),0) total,(SELECT COUNT(*) FROM payments WHERE date(created_at) BETWEEN ? AND ?) count").get(from,to,from,to,from,to,from,to);
   const expenses=db.prepare("SELECT COALESCE(SUM(amount),0) total,COUNT(*) count FROM expenses WHERE date(created_at) BETWEEN ? AND ?").get(from,to);
   const jobs=db.prepare("SELECT COUNT(*) count,COALESCE(SUM(total),0) value FROM jobs WHERE date(created_at) BETWEEN ? AND ?").get(from,to);
   const outstanding=db.prepare("SELECT COALESCE(SUM(j.total-COALESCE(p.paid,0)),0) total FROM jobs j LEFT JOIN (SELECT job_id,SUM(amount) paid FROM payments GROUP BY job_id) p ON p.job_id=j.id WHERE j.status!='cancelled' AND j.payment_status!='paid'").get().total;
@@ -308,7 +308,7 @@ app.get("/api/reports/summary", requireAuth, requireOwner, (req,res)=>{
 app.get("/api/reports/daily", requireAuth, requireOwner, (req,res)=>{
   const from=req.query.from||new Date().toISOString().slice(0,10);
   const to=req.query.to||from;
-  const payments=db.prepare("SELECT date(created_at) day,method,SUM(amount) amount,COUNT(*) count FROM payments WHERE date(created_at) BETWEEN ? AND ? GROUP BY day,method ORDER BY day").all(from,to);
+  const payments=db.prepare("SELECT date(created_at) day,method,SUM(amount) amount,COUNT(*) count FROM (SELECT created_at,method,amount FROM payments UNION ALL SELECT created_at,method,amount FROM debt_payments) WHERE date(created_at) BETWEEN ? AND ? GROUP BY day,method ORDER BY day").all(from,to);
   const costs=db.prepare("SELECT date(created_at) day,category,SUM(amount) amount FROM expenses WHERE date(created_at) BETWEEN ? AND ? GROUP BY day,category ORDER BY day").all(from,to);
   const jobs=db.prepare("SELECT status,COUNT(*) count,SUM(total) value FROM jobs WHERE date(created_at) BETWEEN ? AND ? GROUP BY status").all(from,to);
   res.json({from,to,payments,expenses:costs,jobs});
