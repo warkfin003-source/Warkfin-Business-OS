@@ -149,7 +149,7 @@ app.post("/api/payments", requireAuth, (req,res)=>{
   const value=Number(amount), accountId=b.account_id?Number(b.account_id):null;
   if(!Number.isFinite(value)||value<=0) return res.status(400).json({error:"Enter a valid payment amount."});
   if(!["cash","transfer","pos","other"].includes(method)) return res.status(400).json({error:"Invalid payment method."});
-  if(method==="transfer"&&!accountId) return res.status(400).json({error:"Select the receiving bank account for a transfer."});
+  if(["transfer","pos"].includes(method)&&!accountId) return res.status(400).json({error:"Select the receiving bank account or POS settlement account."});
   if(accountId&&!db.prepare("SELECT id FROM bank_accounts WHERE id=? AND active=1").get(accountId)) return res.status(400).json({error:"Selected bank account is unavailable."});
   const job=job_id?db.prepare("SELECT * FROM jobs WHERE id=?").get(job_id):null;
   if(job_id&&!job) return res.status(404).json({error:"Job not found."});
@@ -174,7 +174,7 @@ app.post("/api/expenses", requireAuth, requireOwner, (req,res)=>{
  const value=Number(amount), accountId=b.account_id?Number(b.account_id):null;
  if(!description?.trim()||!category?.trim()||!Number.isFinite(value)||value<=0)return res.status(400).json({error:"Description, category and valid amount are required."});
  if(!["cash","transfer","pos","other"].includes(method))return res.status(400).json({error:"Invalid payment method."});
- if(method==="transfer"&&!accountId)return res.status(400).json({error:"Select the bank account used to pay this expense."});
+ if(["transfer","pos"].includes(method)&&!accountId)return res.status(400).json({error:"Select the bank account used to pay this expense or POS charge."});
  const r=db.prepare("INSERT INTO expenses(description,category,amount,method,reference,recorded_by,account_id) VALUES(?,?,?,?,?,?,?)").run(description.trim(),category.trim(),value,method,reference,req.session.user.id,accountId);
  audit(req.session.user.id,"record_expense","expense",r.lastInsertRowid,{amount:value,category,method,account_id:accountId});res.status(201).json({id:r.lastInsertRowid});
 });
@@ -212,7 +212,7 @@ app.get("/api/purchases", requireAuth, requireOwner, (req,res)=>res.json(db.prep
 app.post("/api/purchases", requireAuth, requireOwner, (req,res)=>{
  const b=req.body||{},qty=Number(b.quantity),cost=Number(b.unit_cost),method=b.method||"cash",accountId=b.account_id?Number(b.account_id):null;
  if(!b.product_id||!Number.isFinite(qty)||qty<=0||!Number.isFinite(cost)||cost<0||!["cash","transfer","pos","credit","other"].includes(method))return res.status(400).json({error:"Select a product and enter a valid quantity, unit cost and payment method."});
- if(method==="transfer"&&!accountId)return res.status(400).json({error:"Select the bank account used for this purchase."});
+ if(["transfer","pos"].includes(method)&&!accountId)return res.status(400).json({error:"Select the bank account or POS settlement account used for this purchase."});
  const product=db.prepare("SELECT id FROM products WHERE id=? AND active=1").get(b.product_id);if(!product)return res.status(404).json({error:"Product not found."});
  const total=qty*cost,next=db.prepare("SELECT COALESCE(MAX(id),0)+1 n FROM purchases").get().n,no="PUR-"+new Date().getFullYear()+"-"+String(next).padStart(5,"0");
  const tx=db.transaction(()=>{const r=db.prepare("INSERT INTO purchases(purchase_no,supplier_id,product_id,quantity,unit_cost,total,method,reference,notes,recorded_by,account_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)").run(no,b.supplier_id||null,product.id,qty,cost,total,method,b.reference||null,b.notes||null,req.session.user.id,accountId);db.prepare("INSERT INTO stock_movements(product_id,movement_type,quantity,unit_cost,reference,notes,created_by) VALUES(?,'purchase',?,?,?,?,?)").run(product.id,qty,cost,no,b.notes||null,req.session.user.id);db.prepare("UPDATE products SET cost_price=? WHERE id=?").run(cost,product.id);audit(req.session.user.id,"record_purchase","purchase",r.lastInsertRowid,{purchase_no:no,total,quantity:qty,method,account_id:accountId});return r.lastInsertRowid;});
@@ -301,7 +301,7 @@ app.post("/api/debts",requireAuth,requireOwner,(req,res)=>{
 app.post("/api/debts/:id/payments",requireAuth,requireOwner,(req,res)=>{
  const b=req.body||{},amount=Number(b.amount),method=b.method||"cash",accountId=b.account_id?Number(b.account_id):null;
  if(!Number.isFinite(amount)||amount<=0||!["cash","transfer","pos","other"].includes(method))return res.status(400).json({error:"Enter a valid amount and payment method."});
- if(method==="transfer"&&!accountId)return res.status(400).json({error:"Select the receiving bank account."});
+ if(["transfer","pos"].includes(method)&&!accountId)return res.status(400).json({error:"Select the receiving bank account."});
  const sale=db.prepare("SELECT * FROM credit_sales WHERE id=?").get(Number(req.params.id));if(!sale)return res.status(404).json({error:"Debt invoice not found."});
  const tx=db.transaction(()=>{const paid=db.prepare("SELECT COALESCE(SUM(amount),0) n FROM debt_payments WHERE credit_sale_id=?").get(sale.id).n;if(amount>sale.total-paid+0.00001)throw new Error("Payment exceeds the outstanding debt.");
  const r=db.prepare("INSERT INTO debt_payments(credit_sale_id,amount,method,account_id,terminal_provider,terminal_id,reference,received_by) VALUES(?,?,?,?,?,?,?,?)").run(sale.id,amount,method,accountId,(b.terminal_provider||(method==="pos"?"Moniepoint":null)),b.terminal_id||null,b.reference||null,req.session.user.id);
@@ -321,7 +321,7 @@ app.get("/api/refundable-payments", requireAuth, requireOwner, (req,res)=>res.js
 app.post("/api/refunds", requireAuth, requireOwner, (req,res)=>{
  const b=req.body||{},amount=Number(b.amount),method=b.method||"cash",accountId=b.account_id?Number(b.account_id):null;
  if(!b.payment_id||!Number.isFinite(amount)||amount<=0||!b.reason?.trim()||!["cash","transfer","pos","other"].includes(method))return res.status(400).json({error:"Select a payment, enter a valid refund amount and reason."});
- if(method==="transfer"&&!accountId)return res.status(400).json({error:"Select the bank account used for this refund."});
+ if(["transfer","pos"].includes(method)&&!accountId)return res.status(400).json({error:"Select the bank account or POS settlement account used for this refund."});
  const payment=db.prepare("SELECT * FROM payments WHERE id=?").get(b.payment_id);if(!payment)return res.status(404).json({error:"Payment not found."});
  const tx=db.transaction(()=>{const refunded=db.prepare("SELECT COALESCE(SUM(amount),0) total FROM payment_refunds WHERE payment_id=?").get(payment.id).total;if(amount>payment.amount-refunded+0.00001)throw new Error("Refund exceeds the remaining refundable amount.");const r=db.prepare("INSERT INTO payment_refunds(payment_id,amount,reason,method,reference,refunded_by,account_id) VALUES(?,?,?,?,?,?,?)").run(payment.id,amount,b.reason.trim(),method,b.reference||null,req.session.user.id,accountId);if(payment.job_id){const paid=db.prepare("SELECT COALESCE(SUM(p.amount),0)-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r JOIN payments p2 ON p2.id=r.payment_id WHERE p2.job_id=?),0) paid FROM payments p WHERE p.job_id=?").get(payment.job_id,payment.job_id).paid;const job=db.prepare("SELECT total FROM jobs WHERE id=?").get(payment.job_id);db.prepare("UPDATE jobs SET payment_status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(paid<=0?"unpaid":paid>=job.total?"paid":"part_paid",payment.job_id);}audit(req.session.user.id,"refund_payment","payment",payment.id,{refund_id:r.lastInsertRowid,amount,reason:b.reason,account_id:accountId});return r.lastInsertRowid;});
  try{res.status(201).json({id:tx()});}catch(e){res.status(400).json({error:e.message||"Refund failed."});}
