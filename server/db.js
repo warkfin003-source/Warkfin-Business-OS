@@ -173,6 +173,7 @@ ensureColumn("payments","terminal_id","TEXT");
 ensureColumn("payments","transaction_ref","TEXT");
 ensureColumn("expenses","account_id","INTEGER REFERENCES bank_accounts(id)");
 ensureColumn("purchases","account_id","INTEGER REFERENCES bank_accounts(id)");
+ensureColumn("payment_refunds","account_id","INTEGER REFERENCES bank_accounts(id)");
 
 // Seed the service catalogue without overwriting existing prices or activation settings.
 // INSERT OR IGNORE makes this safe for an existing database with the original 12 services.
