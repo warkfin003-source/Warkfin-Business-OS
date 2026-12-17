@@ -90,9 +90,19 @@ Backups are written to `data/backups` by default. Copy backups to an external dr
 - Inventory: products, SKU, category, unit, cost/selling price, reorder level and stock balance. Stock balances are calculated from the movement ledger.
 - Stock adjustments: owner-only stock-in / stock-out entries with reference and reason. Negative stock is blocked.
 - Suppliers: supplier contact directory.
-- Purchases: records supplier, product, quantity, unit cost and payment method; updates stock in one database transaction. Credit purchases are excluded from cash paid-out until actually settled (settlement tracking is not yet available).
+- Purchases: records supplier, product, quantity, unit cost and payment method; updates stock in one database transaction. Credit purchases are excluded from cash paid-out until supplier settlements are recorded in the Supplier Accounts Payable workflow.
 - Refunds: owner-only refund records tied to original payments; cannot exceed the remaining refundable amount. Original payments are retained.
-- Cashbook: receipts, expenses, purchases paid immediately and refunds, with daily totals. This is a cash movement summary, not double-entry accounting.
+- Cashbook: receipts, expenses, purchases paid immediately and refunds, with daily totals. Cash Shifts provide expected-versus-counted physical cash reconciliation. Supplier settlements are included in the cashbook. This is still a cash movement summary, not double-entry accounting.
+
+## Host startup and private LAN configuration
+
+For automatic host startup and a restricted local-network firewall rule, run PowerShell as Administrator and execute:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\\scripts\\setup-lan.ps1
+```
+
+This allows TCP 3001 only from the local subnet on Windows Private network profiles and creates a logon startup task for the current Windows account. Confirm that the network is trusted and marked Private. Never enable public-network access or router port forwarding.
 
 ## Five-computer local network pilot
 
