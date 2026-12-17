@@ -1,4 +1,4 @@
-# Warkfin Business OS — v0.4.0 finance expansion
+# Warkfin Business OS — v0.5.0 operations controls
 
 A local-first operations application for **Warkfin ICT Center**.
 
@@ -28,6 +28,11 @@ A local-first operations application for **Warkfin ICT Center**.
 - Inventory catalogue, stock-on-hand ledger and manual stock adjustments.
 - Supplier directory and stock purchase recording (purchases automatically increase stock).
 - Audited payment refunds; original payment records are retained and refund totals cannot exceed the original payment.
+- Supplier credit settlement tracking with overpayment protection and bank/cashbook integration.
+- Staff cash shifts with opening float, expected cash, physical cash count and variance records.
+- Integrity-checked SQLite backups with configurable retention (30 days by default).
+- Integrity-checked restore utility that refuses to run while the application server is active and preserves a pre-restore database copy.
+- Windows Task Scheduler installer for daily 10:00 PM backups.
 - SQLite online backup command.
 - Responsive desktop/tablet/mobile layout.
 
@@ -37,7 +42,7 @@ The seeded catalogue includes the existing ICT services plus the services reques
 
 This is a **development / pilot build, not a fully completed accounting package**. The owner must test every workflow with sample data and verify backups before live business use. **Payment-channel note:** Moniepoint POS transactions are recorded manually with terminal/provider and reference details. This release does not connect to Moniepoint's API, initiate charges, or automatically verify settlements. Bank balances are calculated from transactions recorded in this application; they are not live bank balances and must be reconciled against bank statements and Moniepoint settlement reports.
 
-Full double-entry accounting (chart of accounts, journals, general ledger, trial balance and financial statements), supplier-credit settlement, payroll, tax handling, automated backup scheduling, guided restore workflow, granular staff permissions, customer statements, and secure remote access are not yet implemented. Stock purchases and refunds remain operational records rather than a complete audited accounting ledger. The operating difference is not audited net profit. Continue testing with sample records and retain official source records until accounting and restore controls have been completed. Do not expose the application directly to the public internet.
+Full double-entry accounting (chart of accounts, journals, general ledger, trial balance and financial statements), payroll, tax handling, granular staff permissions, customer statements, and secure remote access are not yet implemented. Supplier settlements and cash shifts are operational controls, not a replacement for a double-entry accounting ledger. Stock purchases and refunds remain operational records rather than a complete audited accounting ledger. The operating difference is not audited net profit. Continue testing with sample records and retain official source records until accounting and restore controls have been completed. Do not expose the application directly to the public internet.
 
 Do not use it as the sole official accounting record until the remaining controls and tests have been completed. Do not expose the application directly to the public internet.
 
@@ -78,7 +83,7 @@ The built-in SQLite online backup command can run while the application is open.
 npm.cmd run backup
 ```
 
-Backups are written to `data/backups` by default. Copy backups to an external drive regularly. Keep the original database and backups safe. Restore must be performed only after stopping the server; a guided restore interface is not included yet.
+Backups are written to `data/backups` by default. Copy backups to an external drive regularly. Keep the original database and backups safe. Restore must be performed only after stopping the server. Run `node scripts/restore.js <backup-file.sqlite>` with the selected backup path; the utility validates the file and preserves the current database before replacing it. Install the daily Windows task by running `powershell -ExecutionPolicy Bypass -File .\\scripts\\install-backup-task.ps1` from the project folder.
 
 ## Version 0.3 modules
 

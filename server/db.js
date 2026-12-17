@@ -162,6 +162,33 @@ CREATE TABLE IF NOT EXISTS debt_payments (
  account_id INTEGER REFERENCES bank_accounts(id), terminal_provider TEXT, terminal_id TEXT,
  reference TEXT, received_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS supplier_payments (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ supplier_id INTEGER NOT NULL REFERENCES suppliers(id),
+ purchase_id INTEGER REFERENCES purchases(id),
+ amount REAL NOT NULL CHECK(amount>0),
+ method TEXT NOT NULL CHECK(method IN ('cash','transfer','pos','other')),
+ account_id INTEGER REFERENCES bank_accounts(id),
+ reference TEXT,
+ notes TEXT,
+ paid_by INTEGER REFERENCES users(id),
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS staff_shifts (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ user_id INTEGER NOT NULL REFERENCES users(id),
+ opening_float REAL NOT NULL DEFAULT 0 CHECK(opening_float>=0),
+ expected_cash REAL,
+ counted_cash REAL,
+ variance REAL,
+ opened_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ closed_at TEXT,
+ opening_note TEXT,
+ closing_note TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_supplier_payments_supplier ON supplier_payments(supplier_id);
+CREATE INDEX IF NOT EXISTS idx_staff_shifts_user_open ON staff_shifts(user_id,closed_at);
+
 `);
 const ensureColumn=(table,column,definition)=>{
  const cols=db.prepare(`PRAGMA table_info(${table})`).all().map(x=>x.name);

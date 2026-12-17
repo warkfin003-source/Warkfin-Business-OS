@@ -12,7 +12,7 @@ const db = require("../server/db");
 
 try {
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(x => x.name);
-  for (const name of ["bank_accounts", "credit_sales", "debt_payments"]) assert(tables.includes(name), "Missing table: " + name);
+  for (const name of ["bank_accounts", "credit_sales", "debt_payments", "supplier_payments", "staff_shifts"]) assert(tables.includes(name), "Missing table: " + name);
   for (const [table, column] of [["payments","account_id"],["payments","terminal_provider"],["expenses","account_id"],["purchases","account_id"],["payment_refunds","account_id"]]) {
     const cols = db.prepare("PRAGMA table_info(" + table + ")").all().map(x => x.name);
     assert(cols.includes(column), "Missing migrated column " + table + "." + column);
@@ -33,8 +33,16 @@ try {
   db.prepare("INSERT INTO debt_payments(credit_sale_id,amount,method,account_id,received_by) VALUES(?,?,?,?,?)")
     .run(sale.lastInsertRowid, 200, "transfer", account.lastInsertRowid, owner.id);
 
-  const balance = db.prepare("SELECT a.opening_balance+COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.account_id=a.id AND p.method IN ('transfer','pos')),0)+COALESCE((SELECT SUM(d.amount) FROM debt_payments d WHERE d.account_id=a.id AND d.method IN ('transfer','pos')),0)-COALESCE((SELECT SUM(e.amount) FROM expenses e WHERE e.account_id=a.id AND e.method IN ('transfer','pos')),0)-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.account_id=a.id AND r.method IN ('transfer','pos')),0) balance FROM bank_accounts a WHERE a.id=?").get(account.lastInsertRowid).balance;
-  assert.equal(balance, 1150, "Bank account balance calculation is incorrect");
+  const supplier = db.prepare("INSERT INTO suppliers(name) VALUES(?)").run("Test Supplier");
+  const product = db.prepare("INSERT INTO products(name) VALUES(?)").run("Test Product");
+  db.prepare("INSERT INTO purchases(purchase_no,supplier_id,product_id,quantity,unit_cost,total,method,recorded_by) VALUES(?,?,?,?,?,?,?,?)").run("PUR-TEST-00001",supplier.lastInsertRowid,product.lastInsertRowid,2,50,100,"credit",owner.id);
+  db.prepare("INSERT INTO supplier_payments(supplier_id,amount,method,account_id,paid_by) VALUES(?,?,?,?,?)").run(supplier.lastInsertRowid,25,"transfer",account.lastInsertRowid,owner.id);
+  const supplierBalance = db.prepare("SELECT (SELECT COALESCE(SUM(total),0) FROM purchases WHERE supplier_id=? AND method='credit')-(SELECT COALESCE(SUM(amount),0) FROM supplier_payments WHERE supplier_id=?) balance").get(supplier.lastInsertRowid,supplier.lastInsertRowid).balance;
+  assert.equal(supplierBalance,75,"Supplier credit balance calculation is incorrect");
+  db.prepare("INSERT INTO staff_shifts(user_id,opening_float) VALUES(?,?)").run(owner.id,200);
+
+  const balance = db.prepare("SELECT a.opening_balance+COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.account_id=a.id AND p.method IN ('transfer','pos')),0)+COALESCE((SELECT SUM(d.amount) FROM debt_payments d WHERE d.account_id=a.id AND d.method IN ('transfer','pos')),0)-COALESCE((SELECT SUM(e.amount) FROM expenses e WHERE e.account_id=a.id AND e.method IN ('transfer','pos')),0)-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.account_id=a.id AND r.method IN ('transfer','pos')),0)-COALESCE((SELECT SUM(sp.amount) FROM supplier_payments sp WHERE sp.account_id=a.id AND sp.method IN ('transfer','pos')),0) balance FROM bank_accounts a WHERE a.id=?").get(account.lastInsertRowid).balance;
+  assert.equal(balance, 1125, "Bank account balance calculation is incorrect after supplier settlement");
   assert.equal(db.prepare("SELECT total-COALESCE(SUM(amount),0) balance FROM credit_sales d LEFT JOIN debt_payments p ON p.credit_sale_id=d.id WHERE d.id=? GROUP BY d.id").get(sale.lastInsertRowid).balance, 300);
 
   db.close();
@@ -42,7 +50,7 @@ try {
   const reopened = require("../server/db");
   assert.equal(reopened.prepare("SELECT COUNT(*) n FROM bank_accounts").get().n, 1, "Migration must be safe on a second startup");
   reopened.close();
-  console.log("Finance schema, bank balance, debt balance and repeat-startup checks passed.");
+  console.log("Finance schema, bank and supplier balances, debt balance, shift schema and repeat-startup checks passed.");
 } finally {
   try { fs.rmSync(temp, { recursive: true, force: true }); } catch {}
 }
