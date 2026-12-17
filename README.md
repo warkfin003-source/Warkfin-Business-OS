@@ -1,4 +1,4 @@
-# Warkfin Business OS — v0.3.0 development / pilot build
+# Warkfin Business OS — v0.4.0 finance expansion
 
 A local-first operations application for **Warkfin ICT Center**.
 
@@ -15,7 +15,11 @@ A local-first operations application for **Warkfin ICT Center**.
 - Local SQLite database and persistent SQLite-backed login sessions.
 - Owner and staff sign-in, individual staff accounts and role-based access.
 - Customer records, service catalogue, job tickets, job status and staff assignment.
-- Payment recording and payment history.
+- Payment recording and payment history with Cash, Bank Transfer and POS Terminal (Moniepoint) channels.
+- Bank account registry with opening balances, linked settlement accounts and calculated balances.
+- Bank-account attribution for transfers/POS receipts, expenses, purchases, refunds and debt collections.
+- Customer credit-sale invoices, due dates, part-payments, outstanding balances and debt collection history.
+- Existing unpaid job balances surfaced in the Debtors workspace.
 - Printable payment receipts (browser print dialog; save as PDF is available in the browser).
 - Owner-only expense recording.
 - Owner-editable service names, categories, units, prices and availability.
@@ -31,7 +35,9 @@ The seeded catalogue includes the existing ICT services plus the services reques
 
 ## Important status
 
-This is a **development / pilot build, not a fully completed accounting package**. The owner must test every workflow with sample data and verify backups before live business use. Full double-entry accounting, accounts payable settlement for supplier credit purchases, payroll, tax handling, automated backup scheduling, guided restore workflow, granular staff permissions, and secure remote access are not yet implemented. Stock purchases and refunds are operational records, not a complete accounting ledger. The report's operating difference is cash received minus recorded expenses; it is not audited net profit.
+This is a **development / pilot build, not a fully completed accounting package**. The owner must test every workflow with sample data and verify backups before live business use. **Payment-channel note:** Moniepoint POS transactions are recorded manually with terminal/provider and reference details. This release does not connect to Moniepoint's API, initiate charges, or automatically verify settlements. Bank balances are calculated from transactions recorded in this application; they are not live bank balances and must be reconciled against bank statements and Moniepoint settlement reports.
+
+Full double-entry accounting (chart of accounts, journals, general ledger, trial balance and financial statements), supplier-credit settlement, payroll, tax handling, automated backup scheduling, guided restore workflow, granular staff permissions, customer statements, and secure remote access are not yet implemented. Stock purchases and refunds remain operational records rather than a complete audited accounting ledger. The operating difference is not audited net profit. Continue testing with sample records and retain official source records until accounting and restore controls have been completed. Do not expose the application directly to the public internet.
 
 Do not use it as the sole official accounting record until the remaining controls and tests have been completed. Do not expose the application directly to the public internet.
 

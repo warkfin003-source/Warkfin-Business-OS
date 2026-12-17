@@ -38,7 +38,7 @@ const audit = (userId, action, entity, entityId, details={}) =>
   db.prepare("INSERT INTO audit_logs (user_id,action,entity,entity_id,details) VALUES (?,?,?,?,?)")
     .run(userId, action, entity, entityId || null, JSON.stringify(details));
 
-app.get("/api/health", (req,res) => res.json({ok:true, app:"Warkfin Business OS", version:"0.3.0"}));
+app.get("/api/health", (req,res) => res.json({ok:true, app:"Warkfin Business OS", version:"0.4.0"}));
 
 app.post("/api/auth/login", loginLimiter, (req,res) => {
   const {email,password} = req.body || {};
@@ -71,7 +71,7 @@ app.post("/api/auth/change-password", requireAuth, (req,res)=>{
 
 app.get("/api/dashboard", requireAuth, (req,res) => {
   const today = new Date().toISOString().slice(0,10);
-  const sales = db.prepare("SELECT COALESCE((SELECT SUM(amount) FROM payments WHERE date(created_at)=?),0)-COALESCE((SELECT SUM(amount) FROM payment_refunds WHERE date(created_at)=?),0) total").get(today,today).total;
+  const sales = db.prepare("SELECT COALESCE((SELECT SUM(amount) FROM payments WHERE date(created_at)=?),0)-COALESCE((SELECT SUM(amount) FROM payment_refunds WHERE date(created_at)=?),0)+COALESCE((SELECT SUM(amount) FROM debt_payments WHERE date(created_at)=?),0) total").get(today,today,today).total;
   const expenses = db.prepare("SELECT COALESCE(SUM(amount),0) total FROM expenses WHERE date(created_at)=?").get(today).total;
   const jobs = db.prepare("SELECT COUNT(*) n FROM jobs WHERE date(created_at)=?").get(today).n;
   const pending = db.prepare("SELECT COUNT(*) n FROM jobs WHERE status IN ('received','in_progress','ready')").get().n;
@@ -145,38 +145,38 @@ app.patch("/api/jobs/:id/status", requireAuth, (req,res)=>{
 });
 
 app.post("/api/payments", requireAuth, (req,res)=>{
-  const {job_id,amount,method="cash",reference=""}=req.body||{};
-  const value=Number(amount);
-  if(!value||value<=0) return res.status(400).json({error:"Enter a valid payment amount."});
+  const b=req.body||{}, job_id=b.job_id, amount=b.amount, method=b.method||"cash", reference=b.reference||"";
+  const value=Number(amount), accountId=b.account_id?Number(b.account_id):null;
+  if(!Number.isFinite(value)||value<=0) return res.status(400).json({error:"Enter a valid payment amount."});
   if(!["cash","transfer","pos","other"].includes(method)) return res.status(400).json({error:"Invalid payment method."});
+  if(method==="transfer"&&!accountId) return res.status(400).json({error:"Select the receiving bank account for a transfer."});
+  if(accountId&&!db.prepare("SELECT id FROM bank_accounts WHERE id=? AND active=1").get(accountId)) return res.status(400).json({error:"Selected bank account is unavailable."});
   const job=job_id?db.prepare("SELECT * FROM jobs WHERE id=?").get(job_id):null;
   if(job_id&&!job) return res.status(404).json({error:"Job not found."});
   const tx=db.transaction(()=>{
-    const r=db.prepare("INSERT INTO payments(job_id,customer_id,amount,method,reference,received_by) VALUES(?,?,?,?,?,?)")
-      .run(job?.id||null,job?.customer_id||null,value,method,reference,req.session.user.id);
+    const r=db.prepare("INSERT INTO payments(job_id,customer_id,amount,method,reference,received_by,account_id,terminal_provider,terminal_id,transaction_ref) VALUES(?,?,?,?,?,?,?,?,?,?)")
+      .run(job?.id||null,job?.customer_id||null,value,method,reference,req.session.user.id,accountId,(b.terminal_provider||(method==="pos"?"Moniepoint":null)),b.terminal_id||null,b.transaction_ref||reference||null);
     if(job){
       const paid=db.prepare("SELECT COALESCE((SELECT SUM(amount) FROM payments WHERE job_id=?),0)-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r JOIN payments p ON p.id=r.payment_id WHERE p.job_id=?),0) n").get(job.id,job.id).n;
       if(paid > job.total + 0.0001) throw new Error("Payment exceeds the remaining job balance.");
       const state=paid>=job.total?"paid":paid>0?"part_paid":"unpaid";
       db.prepare("UPDATE jobs SET payment_status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(state,job.id);
     }
-    audit(req.session.user.id,"record_payment","payment",r.lastInsertRowid,{job_id:job?.id||null,amount:value,method});
+    audit(req.session.user.id,"record_payment","payment",r.lastInsertRowid,{job_id:job?.id||null,amount:value,method,account_id:accountId,terminal_provider:b.terminal_provider||null});
     return r.lastInsertRowid;
   });
   try { res.status(201).json({id:tx()}); } catch(e) { res.status(400).json({error:e.message || "Could not record payment."}); }
 });
-app.get("/api/payments", requireAuth, (req,res)=>res.json(db.prepare(`SELECT p.*,j.job_no,c.name customer,u.name received_by_name
-  FROM payments p LEFT JOIN jobs j ON j.id=p.job_id LEFT JOIN customers c ON c.id=p.customer_id
-  LEFT JOIN users u ON u.id=p.received_by ORDER BY p.id DESC LIMIT 500`).all()));
+app.get("/api/payments", requireAuth, (req,res)=>res.json(db.prepare(`SELECT p.*,j.job_no,c.name customer,u.name received_by_name,a.bank_name,a.account_name,a.account_number FROM payments p LEFT JOIN jobs j ON j.id=p.job_id LEFT JOIN customers c ON c.id=p.customer_id LEFT JOIN users u ON u.id=p.received_by LEFT JOIN bank_accounts a ON a.id=p.account_id ORDER BY p.id DESC LIMIT 500`).all()));
 
 app.post("/api/expenses", requireAuth, requireOwner, (req,res)=>{
-  const {description,category,amount,method="cash",reference=""}=req.body||{};
-  const value=Number(amount);
-  if(!description?.trim()||!category?.trim()||!value||value<=0) return res.status(400).json({error:"Description, category and valid amount are required."});
-  const r=db.prepare("INSERT INTO expenses(description,category,amount,method,reference,recorded_by) VALUES(?,?,?,?,?,?)")
-    .run(description.trim(),category.trim(),value,method,reference,req.session.user.id);
-  audit(req.session.user.id,"record_expense","expense",r.lastInsertRowid,{amount:value,category});
-  res.status(201).json({id:r.lastInsertRowid});
+ const b=req.body||{}, {description,category,amount,method="cash",reference=""}=b;
+ const value=Number(amount), accountId=b.account_id?Number(b.account_id):null;
+ if(!description?.trim()||!category?.trim()||!Number.isFinite(value)||value<=0)return res.status(400).json({error:"Description, category and valid amount are required."});
+ if(!["cash","transfer","pos","other"].includes(method))return res.status(400).json({error:"Invalid payment method."});
+ if(method==="transfer"&&!accountId)return res.status(400).json({error:"Select the bank account used to pay this expense."});
+ const r=db.prepare("INSERT INTO expenses(description,category,amount,method,reference,recorded_by,account_id) VALUES(?,?,?,?,?,?,?)").run(description.trim(),category.trim(),value,method,reference,req.session.user.id,accountId);
+ audit(req.session.user.id,"record_expense","expense",r.lastInsertRowid,{amount:value,category,method,account_id:accountId});res.status(201).json({id:r.lastInsertRowid});
 });
 app.get("/api/expenses", requireAuth, requireOwner, (req,res)=>res.json(db.prepare(`SELECT e.*,u.name recorded_by_name FROM expenses e
   LEFT JOIN users u ON u.id=e.recorded_by ORDER BY e.id DESC LIMIT 500`).all()));
@@ -210,26 +210,68 @@ app.post("/api/suppliers", requireAuth, requireOwner, (req,res)=>{
 });
 app.get("/api/purchases", requireAuth, requireOwner, (req,res)=>res.json(db.prepare(`SELECT x.*,s.name supplier,p.name product,u.name recorded_by_name FROM purchases x LEFT JOIN suppliers s ON s.id=x.supplier_id JOIN products p ON p.id=x.product_id LEFT JOIN users u ON u.id=x.recorded_by ORDER BY x.id DESC LIMIT 500`).all()));
 app.post("/api/purchases", requireAuth, requireOwner, (req,res)=>{
- const b=req.body||{}, qty=Number(b.quantity), cost=Number(b.unit_cost), method=b.method||"cash";
- if(!b.product_id||!Number.isFinite(qty)||qty<=0||!Number.isFinite(cost)||cost<0||!['cash','transfer','pos','credit','other'].includes(method)) return res.status(400).json({error:"Select a product and enter a valid quantity, unit cost and payment method."});
- const product=db.prepare("SELECT id FROM products WHERE id=? AND active=1").get(b.product_id); if(!product) return res.status(404).json({error:"Product not found."});
- const total=qty*cost, next=db.prepare("SELECT COALESCE(MAX(id),0)+1 n FROM purchases").get().n, no=`PUR-${new Date().getFullYear()}-${String(next).padStart(5,'0')}`;
- const tx=db.transaction(()=>{const r=db.prepare("INSERT INTO purchases(purchase_no,supplier_id,product_id,quantity,unit_cost,total,method,reference,notes,recorded_by) VALUES(?,?,?,?,?,?,?,?,?,?)").run(no,b.supplier_id||null,product.id,qty,cost,total,method,b.reference||null,b.notes||null,req.session.user.id); db.prepare("INSERT INTO stock_movements(product_id,movement_type,quantity,unit_cost,reference,notes,created_by) VALUES(?,'purchase',?,?,?,?,?)").run(product.id,qty,cost,no,b.notes||null,req.session.user.id); db.prepare("UPDATE products SET cost_price=? WHERE id=?").run(cost,product.id); audit(req.session.user.id,"record_purchase","purchase",r.lastInsertRowid,{purchase_no:no,total,quantity:qty}); return r.lastInsertRowid;});
+ const b=req.body||{},qty=Number(b.quantity),cost=Number(b.unit_cost),method=b.method||"cash",accountId=b.account_id?Number(b.account_id):null;
+ if(!b.product_id||!Number.isFinite(qty)||qty<=0||!Number.isFinite(cost)||cost<0||!["cash","transfer","pos","credit","other"].includes(method))return res.status(400).json({error:"Select a product and enter a valid quantity, unit cost and payment method."});
+ if(method==="transfer"&&!accountId)return res.status(400).json({error:"Select the bank account used for this purchase."});
+ const product=db.prepare("SELECT id FROM products WHERE id=? AND active=1").get(b.product_id);if(!product)return res.status(404).json({error:"Product not found."});
+ const total=qty*cost,next=db.prepare("SELECT COALESCE(MAX(id),0)+1 n FROM purchases").get().n,no="PUR-"+new Date().getFullYear()+"-"+String(next).padStart(5,"0");
+ const tx=db.transaction(()=>{const r=db.prepare("INSERT INTO purchases(purchase_no,supplier_id,product_id,quantity,unit_cost,total,method,reference,notes,recorded_by,account_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)").run(no,b.supplier_id||null,product.id,qty,cost,total,method,b.reference||null,b.notes||null,req.session.user.id,accountId);db.prepare("INSERT INTO stock_movements(product_id,movement_type,quantity,unit_cost,reference,notes,created_by) VALUES(?,'purchase',?,?,?,?,?)").run(product.id,qty,cost,no,b.notes||null,req.session.user.id);db.prepare("UPDATE products SET cost_price=? WHERE id=?").run(cost,product.id);audit(req.session.user.id,"record_purchase","purchase",r.lastInsertRowid,{purchase_no:no,total,quantity:qty,method,account_id:accountId});return r.lastInsertRowid;});
  res.status(201).json({id:tx(),purchase_no:no,total});
 });
+/* Bank accounts and customer receivables. */
+app.get("/api/bank-accounts",requireAuth,(req,res)=>{
+ const rows=db.prepare("SELECT a.*,a.opening_balance+COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.account_id=a.id AND p.method IN ('transfer','pos')),0)+COALESCE((SELECT SUM(d.amount) FROM debt_payments d WHERE d.account_id=a.id AND d.method IN ('transfer','pos')),0)-COALESCE((SELECT SUM(e.amount) FROM expenses e WHERE e.account_id=a.id AND e.method IN ('transfer','pos')),0)-COALESCE((SELECT SUM(x.total) FROM purchases x WHERE x.account_id=a.id AND x.method IN ('transfer','pos')),0)-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.account_id=a.id AND r.method IN ('transfer','pos')),0) balance FROM bank_accounts a WHERE (?='owner' OR a.active=1) ORDER BY a.active DESC,a.bank_name,a.account_name").all(req.session.user.role);
+ res.json(rows);
+});
+app.post("/api/bank-accounts",requireAuth,requireOwner,(req,res)=>{
+ const b=req.body||{}, opening=Number(b.opening_balance||0);
+ if(!b.bank_name?.trim()||!b.account_name?.trim()||! /^\d{10}$/.test(String(b.account_number||""))||!Number.isFinite(opening)) return res.status(400).json({error:"Enter bank name, account name, a 10-digit account number and opening balance."});
+ try{const r=db.prepare("INSERT INTO bank_accounts(bank_name,account_name,account_number,account_type,opening_balance) VALUES(?,?,?,?,?)").run(b.bank_name.trim(),b.account_name.trim(),String(b.account_number),b.account_type||"business",opening);audit(req.session.user.id,"create","bank_account",r.lastInsertRowid,{bank_name:b.bank_name});res.status(201).json({id:r.lastInsertRowid});}
+ catch(e){res.status(409).json({error:"That bank account is already registered."});}
+});
+app.patch("/api/bank-accounts/:id/active",requireAuth,requireOwner,(req,res)=>{
+ const active=req.body?.active?1:0;const r=db.prepare("UPDATE bank_accounts SET active=? WHERE id=?").run(active,Number(req.params.id));
+ if(!r.changes)return res.status(404).json({error:"Bank account not found."});
+ audit(req.session.user.id,"change_active","bank_account",Number(req.params.id),{active:!!active});res.json({ok:true});
+});
+app.get("/api/debts",requireAuth,requireOwner,(req,res)=>{
+ const credit=db.prepare("SELECT d.id,d.invoice_no,d.description,d.total,d.due_date,d.created_at,c.name customer,COALESCE(SUM(p.amount),0) paid,d.total-COALESCE(SUM(p.amount),0) balance,'credit_sale' source FROM credit_sales d LEFT JOIN customers c ON c.id=d.customer_id LEFT JOIN debt_payments p ON p.credit_sale_id=d.id GROUP BY d.id ORDER BY d.id DESC").all();
+ const jobs=db.prepare("SELECT j.id,j.job_no invoice_no,j.description,j.total,j.due_at due_date,j.created_at,c.name customer,COALESCE(SUM(p.amount),0)-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r JOIN payments rp ON rp.id=r.payment_id WHERE rp.job_id=j.id),0) paid,j.total-(COALESCE(SUM(p.amount),0)-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r JOIN payments rp ON rp.id=r.payment_id WHERE rp.job_id=j.id),0)) balance,'job' source FROM jobs j LEFT JOIN customers c ON c.id=j.customer_id LEFT JOIN payments p ON p.job_id=j.id WHERE j.status!='cancelled' GROUP BY j.id HAVING balance>0.009 ORDER BY j.id DESC").all();
+ res.json(credit.concat(jobs).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))));
+});
+app.post("/api/debts",requireAuth,requireOwner,(req,res)=>{
+ const b=req.body||{},total=Number(b.total);
+ if(!b.description?.trim()||!Number.isFinite(total)||total<=0)return res.status(400).json({error:"Enter a description and valid debt amount."});
+ const next=db.prepare("SELECT COALESCE(MAX(id),0)+1 n FROM credit_sales").get().n,invoice="CR-"+new Date().getFullYear()+"-"+String(next).padStart(5,"0");
+ const r=db.prepare("INSERT INTO credit_sales(invoice_no,customer_id,description,total,due_date,notes,created_by) VALUES(?,?,?,?,?,?,?)").run(invoice,b.customer_id||null,b.description.trim(),total,b.due_date||null,b.notes||null,req.session.user.id);
+ audit(req.session.user.id,"create","credit_sale",r.lastInsertRowid,{invoice,total});res.status(201).json({id:r.lastInsertRowid,invoice_no:invoice});
+});
+app.post("/api/debts/:id/payments",requireAuth,requireOwner,(req,res)=>{
+ const b=req.body||{},amount=Number(b.amount),method=b.method||"cash",accountId=b.account_id?Number(b.account_id):null;
+ if(!Number.isFinite(amount)||amount<=0||!["cash","transfer","pos","other"].includes(method))return res.status(400).json({error:"Enter a valid amount and payment method."});
+ if(method==="transfer"&&!accountId)return res.status(400).json({error:"Select the receiving bank account."});
+ const sale=db.prepare("SELECT * FROM credit_sales WHERE id=?").get(Number(req.params.id));if(!sale)return res.status(404).json({error:"Debt invoice not found."});
+ const tx=db.transaction(()=>{const paid=db.prepare("SELECT COALESCE(SUM(amount),0) n FROM debt_payments WHERE credit_sale_id=?").get(sale.id).n;if(amount>sale.total-paid+0.00001)throw new Error("Payment exceeds the outstanding debt.");
+ const r=db.prepare("INSERT INTO debt_payments(credit_sale_id,amount,method,account_id,terminal_provider,terminal_id,reference,received_by) VALUES(?,?,?,?,?,?,?,?)").run(sale.id,amount,method,accountId,(b.terminal_provider||(method==="pos"?"Moniepoint":null)),b.terminal_id||null,b.reference||null,req.session.user.id);
+ audit(req.session.user.id,"receive_debt_payment","credit_sale",sale.id,{amount,method});return r.lastInsertRowid;});
+ try{res.status(201).json({id:tx()});}catch(e){res.status(400).json({error:e.message});}
+});
+
 app.get("/api/cashbook", requireAuth, requireOwner, (req,res)=>{
  const from=req.query.from||new Date().toISOString().slice(0,10), to=req.query.to||from;
- const rows=db.prepare(`SELECT 'Payment' kind, p.created_at date, p.amount amount, p.method method, COALESCE(c.name,'Walk-in') description, p.id ref_id FROM payments p LEFT JOIN customers c ON c.id=p.customer_id WHERE date(p.created_at) BETWEEN ? AND ?
+ const rows=db.prepare(`SELECT 'Payment' kind, p.created_at date, p.amount amount, p.method method, COALESCE(c.name,'Walk-in') || CASE WHEN a.bank_name IS NOT NULL THEN ' · '||a.bank_name||' '||a.account_number WHEN p.terminal_provider IS NOT NULL THEN ' · '||p.terminal_provider||' '||COALESCE(p.terminal_id,'') ELSE '' END description, p.id ref_id FROM payments p LEFT JOIN customers c ON c.id=p.customer_id LEFT JOIN bank_accounts a ON a.id=p.account_id WHERE date(p.created_at) BETWEEN ? AND ?
  UNION ALL SELECT 'Expense',e.created_at,-e.amount,e.method,e.description,e.id FROM expenses e WHERE date(e.created_at) BETWEEN ? AND ?
  UNION ALL SELECT 'Purchase',x.created_at,-x.total,x.method,COALESCE(pr.name,'Stock purchase'),x.id FROM purchases x LEFT JOIN products pr ON pr.id=x.product_id WHERE date(x.created_at) BETWEEN ? AND ? AND x.method!='credit'
- UNION ALL SELECT 'Refund',r.created_at,-r.amount,r.method,r.reason,r.id FROM payment_refunds r WHERE date(r.created_at) BETWEEN ? AND ? ORDER BY date DESC`).all(from,to,from,to,from,to,from,to);
+ UNION ALL SELECT 'Refund',r.created_at,-r.amount,r.method,r.reason,r.id FROM payment_refunds r WHERE date(r.created_at) BETWEEN ? AND ? UNION ALL SELECT 'Debt payment',d.created_at,d.amount,d.method,cs.invoice_no,d.id FROM debt_payments d JOIN credit_sales cs ON cs.id=d.credit_sale_id WHERE date(d.created_at) BETWEEN ? AND ? ORDER BY date DESC`).all(from,to,from,to,from,to,from,to,from,to);
  res.json({from,to,rows,totals:{inflows:rows.filter(x=>x.amount>0).reduce((a,x)=>a+x.amount,0),outflows:-rows.filter(x=>x.amount<0).reduce((a,x)=>a+x.amount,0),net:rows.reduce((a,x)=>a+x.amount,0)}});
 });
 app.get("/api/refundable-payments", requireAuth, requireOwner, (req,res)=>res.json(db.prepare(`SELECT p.id,p.amount,p.created_at,p.method,COALESCE(c.name,'Walk-in') customer,COALESCE(j.job_no,'') job_no,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id),0) refundable FROM payments p LEFT JOIN customers c ON c.id=p.customer_id LEFT JOIN jobs j ON j.id=p.job_id WHERE p.amount>COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id),0) ORDER BY p.id DESC`).all()));
 app.post("/api/refunds", requireAuth, requireOwner, (req,res)=>{
- const b=req.body||{}, amount=Number(b.amount), method=b.method||"cash"; if(!b.payment_id||!Number.isFinite(amount)||amount<=0||!b.reason?.trim()||!['cash','transfer','pos','other'].includes(method)) return res.status(400).json({error:"Select a payment, enter a valid refund amount and reason."});
- const payment=db.prepare("SELECT * FROM payments WHERE id=?").get(b.payment_id); if(!payment) return res.status(404).json({error:"Payment not found."});
- const tx=db.transaction(()=>{const refunded=db.prepare("SELECT COALESCE(SUM(amount),0) total FROM payment_refunds WHERE payment_id=?").get(payment.id).total; if(amount>payment.amount-refunded+0.00001) throw new Error("Refund exceeds the remaining refundable amount."); const r=db.prepare("INSERT INTO payment_refunds(payment_id,amount,reason,method,reference,refunded_by) VALUES(?,?,?,?,?,?)").run(payment.id,amount,b.reason.trim(),method,b.reference||null,req.session.user.id); if(payment.job_id){const paid=db.prepare("SELECT COALESCE(SUM(p.amount),0)-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r JOIN payments p2 ON p2.id=r.payment_id WHERE p2.job_id=?),0) paid FROM payments p WHERE p.job_id=?").get(payment.job_id,payment.job_id).paid; const job=db.prepare("SELECT total FROM jobs WHERE id=?").get(payment.job_id); db.prepare("UPDATE jobs SET payment_status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(paid<=0?'unpaid':paid>=job.total?'paid':'part_paid',payment.job_id);} audit(req.session.user.id,"refund_payment","payment",payment.id,{refund_id:r.lastInsertRowid,amount,reason:b.reason}); return r.lastInsertRowid;});
+ const b=req.body||{},amount=Number(b.amount),method=b.method||"cash",accountId=b.account_id?Number(b.account_id):null;
+ if(!b.payment_id||!Number.isFinite(amount)||amount<=0||!b.reason?.trim()||!["cash","transfer","pos","other"].includes(method))return res.status(400).json({error:"Select a payment, enter a valid refund amount and reason."});
+ if(method==="transfer"&&!accountId)return res.status(400).json({error:"Select the bank account used for this refund."});
+ const payment=db.prepare("SELECT * FROM payments WHERE id=?").get(b.payment_id);if(!payment)return res.status(404).json({error:"Payment not found."});
+ const tx=db.transaction(()=>{const refunded=db.prepare("SELECT COALESCE(SUM(amount),0) total FROM payment_refunds WHERE payment_id=?").get(payment.id).total;if(amount>payment.amount-refunded+0.00001)throw new Error("Refund exceeds the remaining refundable amount.");const r=db.prepare("INSERT INTO payment_refunds(payment_id,amount,reason,method,reference,refunded_by,account_id) VALUES(?,?,?,?,?,?,?)").run(payment.id,amount,b.reason.trim(),method,b.reference||null,req.session.user.id,accountId);if(payment.job_id){const paid=db.prepare("SELECT COALESCE(SUM(p.amount),0)-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r JOIN payments p2 ON p2.id=r.payment_id WHERE p2.job_id=?),0) paid FROM payments p WHERE p.job_id=?").get(payment.job_id,payment.job_id).paid;const job=db.prepare("SELECT total FROM jobs WHERE id=?").get(payment.job_id);db.prepare("UPDATE jobs SET payment_status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(paid<=0?"unpaid":paid>=job.total?"paid":"part_paid",payment.job_id);}audit(req.session.user.id,"refund_payment","payment",payment.id,{refund_id:r.lastInsertRowid,amount,reason:b.reason,account_id:accountId});return r.lastInsertRowid;});
  try{res.status(201).json({id:tx()});}catch(e){res.status(400).json({error:e.message||"Refund failed."});}
 });
 app.get("/api/refunds", requireAuth, requireOwner, (req,res)=>res.json(db.prepare(`SELECT r.*,p.id payment_id,c.name customer,u.name refunded_by_name FROM payment_refunds r JOIN payments p ON p.id=r.payment_id LEFT JOIN customers c ON c.id=p.customer_id LEFT JOIN users u ON u.id=r.refunded_by ORDER BY r.id DESC`).all()));
@@ -256,17 +298,17 @@ app.patch("/api/staff/:id/active", requireAuth, requireOwner, (req,res)=>{
 app.get("/api/reports/summary", requireAuth, requireOwner, (req,res)=>{
   const from=req.query.from||new Date().toISOString().slice(0,10);
   const to=req.query.to||from;
-  const income=db.prepare("SELECT COALESCE((SELECT SUM(amount) FROM payments WHERE date(created_at) BETWEEN ? AND ?),0)-COALESCE((SELECT SUM(amount) FROM payment_refunds WHERE date(created_at) BETWEEN ? AND ?),0) total,(SELECT COUNT(*) FROM payments WHERE date(created_at) BETWEEN ? AND ?) count").get(from,to,from,to,from,to);
+  const income=db.prepare("SELECT COALESCE((SELECT SUM(amount) FROM payments WHERE date(created_at) BETWEEN ? AND ?),0)-COALESCE((SELECT SUM(amount) FROM payment_refunds WHERE date(created_at) BETWEEN ? AND ?),0)+COALESCE((SELECT SUM(amount) FROM debt_payments WHERE date(created_at) BETWEEN ? AND ?),0) total,(SELECT COUNT(*) FROM payments WHERE date(created_at) BETWEEN ? AND ?) count").get(from,to,from,to,from,to,from,to);
   const expenses=db.prepare("SELECT COALESCE(SUM(amount),0) total,COUNT(*) count FROM expenses WHERE date(created_at) BETWEEN ? AND ?").get(from,to);
   const jobs=db.prepare("SELECT COUNT(*) count,COALESCE(SUM(total),0) value FROM jobs WHERE date(created_at) BETWEEN ? AND ?").get(from,to);
-  const outstanding=db.prepare("SELECT COALESCE(SUM(j.total-COALESCE(p.paid,0)),0) total FROM jobs j LEFT JOIN (SELECT job_id,SUM(amount) paid FROM payments GROUP BY job_id) p ON p.job_id=j.id WHERE j.status!='cancelled' AND j.payment_status!='paid'").get().total;
+  const outstanding=db.prepare("SELECT COALESCE((SELECT SUM(j.total-COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.job_id=j.id),0)+COALESCE((SELECT SUM(r.amount) FROM payment_refunds r JOIN payments p2 ON p2.id=r.payment_id WHERE p2.job_id=j.id),0)) FROM jobs j WHERE j.status!='cancelled'),0)+COALESCE((SELECT SUM(d.total-COALESCE((SELECT SUM(p.amount) FROM debt_payments p WHERE p.credit_sale_id=d.id),0)) FROM credit_sales d),0) total").get().total;
   res.json({from,to,income,expenses,net:income.total-expenses.total,jobs,outstanding});
 });
 
 app.get("/api/reports/daily", requireAuth, requireOwner, (req,res)=>{
   const from=req.query.from||new Date().toISOString().slice(0,10);
   const to=req.query.to||from;
-  const payments=db.prepare("SELECT date(created_at) day,method,SUM(amount) amount,COUNT(*) count FROM payments WHERE date(created_at) BETWEEN ? AND ? GROUP BY day,method ORDER BY day").all(from,to);
+  const payments=db.prepare("SELECT date(created_at) day,method,SUM(amount) amount,COUNT(*) count FROM (SELECT created_at,method,amount FROM payments UNION ALL SELECT created_at,method,amount FROM debt_payments) WHERE date(created_at) BETWEEN ? AND ? GROUP BY day,method ORDER BY day").all(from,to);
   const costs=db.prepare("SELECT date(created_at) day,category,SUM(amount) amount FROM expenses WHERE date(created_at) BETWEEN ? AND ? GROUP BY day,category ORDER BY day").all(from,to);
   const jobs=db.prepare("SELECT status,COUNT(*) count,SUM(total) value FROM jobs WHERE date(created_at) BETWEEN ? AND ? GROUP BY status").all(from,to);
   res.json({from,to,payments,expenses:costs,jobs});
