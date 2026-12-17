@@ -203,7 +203,7 @@ app.post("/api/inventory/:id/adjust", requireAuth, requireOwner, (req,res)=>{
   audit(req.session.user.id,"stock_adjustment","product",product.id,{direction,quantity:qty}); res.status(201).json({id:r.lastInsertRowid});
 });
 app.get("/api/stock-movements", requireAuth, requireOwner, (req,res)=>res.json(db.prepare(`SELECT m.*,p.name product,u.name staff FROM stock_movements m JOIN products p ON p.id=m.product_id LEFT JOIN users u ON u.id=m.created_by ORDER BY m.id DESC LIMIT 500`).all()));
-app.get("/api/suppliers", requireAuth, requireOwner, (req,res)=>res.json(db.prepare("SELECT * FROM suppliers ORDER BY name").all()));
+app.get("/api/suppliers", requireAuth, requireOwner, (req,res)=>res.json(db.prepare("SELECT s.*,COALESCE((SELECT SUM(p.total) FROM purchases p WHERE p.supplier_id=s.id AND p.method='credit'),0) credit_purchases,COALESCE((SELECT SUM(sp.amount) FROM supplier_payments sp WHERE sp.supplier_id=s.id),0) settled,COALESCE((SELECT SUM(p.total) FROM purchases p WHERE p.supplier_id=s.id AND p.method='credit'),0)-COALESCE((SELECT SUM(sp.amount) FROM supplier_payments sp WHERE sp.supplier_id=s.id),0) balance FROM suppliers s ORDER BY s.name").all()));
 app.post("/api/suppliers", requireAuth, requireOwner, (req,res)=>{
  const b=req.body||{}; if(!b.name?.trim()) return res.status(400).json({error:"Supplier name is required."});
  const r=db.prepare("INSERT INTO suppliers(name,phone,email,address,notes) VALUES(?,?,?,?,?)").run(b.name.trim(),b.phone||"",b.email||"",b.address||"",b.notes||""); audit(req.session.user.id,"create","supplier",r.lastInsertRowid,{name:b.name}); res.status(201).json({id:r.lastInsertRowid});
