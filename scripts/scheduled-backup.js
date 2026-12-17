@@ -1,0 +1,10 @@
+const { spawnSync } = require("child_process");
+const path = require("path");
+const fs = require("fs");
+const root = path.resolve(__dirname, "..");
+const logDir = path.join(root, "logs");
+fs.mkdirSync(logDir, { recursive: true });
+const result = spawnSync(process.execPath, [path.join(__dirname, "backup.js")], { cwd: root, encoding: "utf8" });
+const entry = "\n[" + new Date().toISOString() + "]\n" + (result.stdout || "") + (result.stderr || "");
+fs.appendFileSync(path.join(logDir, "backup.log"), entry);
+if (result.status !== 0) process.exit(result.status || 1);
