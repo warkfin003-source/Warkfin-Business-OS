@@ -220,7 +220,7 @@ app.post("/api/purchases", requireAuth, requireOwner, (req,res)=>{
 });
 /* Bank accounts and customer receivables. */
 app.get("/api/bank-accounts",requireAuth,(req,res)=>{
- const rows=db.prepare("SELECT a.*,a.opening_balance+COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.account_id=a.id),0)+COALESCE((SELECT SUM(d.amount) FROM debt_payments d WHERE d.account_id=a.id),0)-COALESCE((SELECT SUM(e.amount) FROM expenses e WHERE e.account_id=a.id),0)-COALESCE((SELECT SUM(x.total) FROM purchases x WHERE x.account_id=a.id AND x.method!='credit'),0)-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.account_id=a.id),0) balance FROM bank_accounts a WHERE (?='owner' OR a.active=1) ORDER BY a.active DESC,a.bank_name,a.account_name").all(req.session.user.role);
+ const rows=db.prepare("SELECT a.*,a.opening_balance+COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.account_id=a.id AND p.method IN ('transfer','pos')),0)+COALESCE((SELECT SUM(d.amount) FROM debt_payments d WHERE d.account_id=a.id AND d.method IN ('transfer','pos')),0)-COALESCE((SELECT SUM(e.amount) FROM expenses e WHERE e.account_id=a.id AND e.method IN ('transfer','pos')),0)-COALESCE((SELECT SUM(x.total) FROM purchases x WHERE x.account_id=a.id AND x.method IN ('transfer','pos')),0)-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.account_id=a.id AND r.method IN ('transfer','pos')),0) balance FROM bank_accounts a WHERE (?='owner' OR a.active=1) ORDER BY a.active DESC,a.bank_name,a.account_name").all(req.session.user.role);
  res.json(rows);
 });
 app.post("/api/bank-accounts",requireAuth,requireOwner,(req,res)=>{
