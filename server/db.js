@@ -142,6 +142,38 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 );
 `);
 
+/* Additive finance migrations; existing records and database file are preserved. */
+db.exec(`
+CREATE TABLE IF NOT EXISTS bank_accounts (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, bank_name TEXT NOT NULL, account_name TEXT NOT NULL,
+ account_number TEXT NOT NULL, account_type TEXT NOT NULL DEFAULT 'business',
+ opening_balance REAL NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(bank_name,account_number)
+);
+CREATE TABLE IF NOT EXISTS credit_sales (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_no TEXT NOT NULL UNIQUE,
+ customer_id INTEGER REFERENCES customers(id), description TEXT NOT NULL,
+ total REAL NOT NULL CHECK(total>0), due_date TEXT, notes TEXT,
+ created_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS debt_payments (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, credit_sale_id INTEGER NOT NULL REFERENCES credit_sales(id),
+ amount REAL NOT NULL CHECK(amount>0), method TEXT NOT NULL CHECK(method IN ('cash','transfer','pos','other')),
+ account_id INTEGER REFERENCES bank_accounts(id), terminal_provider TEXT, terminal_id TEXT,
+ reference TEXT, received_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+`);
+const ensureColumn=(table,column,definition)=>{
+ const cols=db.prepare(`PRAGMA table_info(${table})`).all().map(x=>x.name);
+ if(!cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+};
+ensureColumn("payments","account_id","INTEGER REFERENCES bank_accounts(id)");
+ensureColumn("payments","terminal_provider","TEXT");
+ensureColumn("payments","terminal_id","TEXT");
+ensureColumn("payments","transaction_ref","TEXT");
+ensureColumn("expenses","account_id","INTEGER REFERENCES bank_accounts(id)");
+ensureColumn("purchases","account_id","INTEGER REFERENCES bank_accounts(id)");
+
 // Seed the service catalogue without overwriting existing prices or activation settings.
 // INSERT OR IGNORE makes this safe for an existing database with the original 12 services.
 const defaults = [
