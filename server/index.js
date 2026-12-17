@@ -235,7 +235,7 @@ app.patch("/api/bank-accounts/:id/active",requireAuth,requireOwner,(req,res)=>{
  audit(req.session.user.id,"change_active","bank_account",Number(req.params.id),{active:!!active});res.json({ok:true});
 });
 app.get("/api/debts",requireAuth,requireOwner,(req,res)=>{
- const credit=db.prepare("SELECT d.id,d.invoice_no,d.description,d.total,d.due_date,d.created_at,c.name customer,COALESCE(SUM(p.amount),0) paid,d.total-COALESCE(SUM(p.amount),0) balance,'credit_sale' source FROM credit_sales d LEFT JOIN customers c ON c.id=d.customer_id LEFT JOIN debt_payments p ON p.credit_sale_id=d.id GROUP BY d.id HAVING balance>0.009 ORDER BY d.id DESC").all();
+ const credit=db.prepare("SELECT d.id,d.invoice_no,d.description,d.total,d.due_date,d.created_at,c.name customer,COALESCE(SUM(p.amount),0) paid,d.total-COALESCE(SUM(p.amount),0) balance,'credit_sale' source FROM credit_sales d LEFT JOIN customers c ON c.id=d.customer_id LEFT JOIN debt_payments p ON p.credit_sale_id=d.id GROUP BY d.id ORDER BY d.id DESC").all();
  const jobs=db.prepare("SELECT j.id,j.job_no invoice_no,j.description,j.total,j.due_at due_date,j.created_at,c.name customer,COALESCE(SUM(p.amount),0)-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r JOIN payments rp ON rp.id=r.payment_id WHERE rp.job_id=j.id),0) paid,j.total-(COALESCE(SUM(p.amount),0)-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r JOIN payments rp ON rp.id=r.payment_id WHERE rp.job_id=j.id),0)) balance,'job' source FROM jobs j LEFT JOIN customers c ON c.id=j.customer_id LEFT JOIN payments p ON p.job_id=j.id WHERE j.status!='cancelled' GROUP BY j.id HAVING balance>0.009 ORDER BY j.id DESC").all();
  res.json(credit.concat(jobs).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))));
 });
@@ -301,7 +301,7 @@ app.get("/api/reports/summary", requireAuth, requireOwner, (req,res)=>{
   const income=db.prepare("SELECT COALESCE((SELECT SUM(amount) FROM payments WHERE date(created_at) BETWEEN ? AND ?),0)-COALESCE((SELECT SUM(amount) FROM payment_refunds WHERE date(created_at) BETWEEN ? AND ?),0)+COALESCE((SELECT SUM(amount) FROM debt_payments WHERE date(created_at) BETWEEN ? AND ?),0) total,(SELECT COUNT(*) FROM payments WHERE date(created_at) BETWEEN ? AND ?) count").get(from,to,from,to,from,to,from,to);
   const expenses=db.prepare("SELECT COALESCE(SUM(amount),0) total,COUNT(*) count FROM expenses WHERE date(created_at) BETWEEN ? AND ?").get(from,to);
   const jobs=db.prepare("SELECT COUNT(*) count,COALESCE(SUM(total),0) value FROM jobs WHERE date(created_at) BETWEEN ? AND ?").get(from,to);
-  const outstanding=db.prepare("SELECT COALESCE(SUM(j.total-COALESCE(p.paid,0)),0) total FROM jobs j LEFT JOIN (SELECT job_id,SUM(amount) paid FROM payments GROUP BY job_id) p ON p.job_id=j.id WHERE j.status!='cancelled' AND j.payment_status!='paid'").get().total;
+  const outstanding=db.prepare("SELECT COALESCE((SELECT SUM(j.total-COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.job_id=j.id),0)+COALESCE((SELECT SUM(r.amount) FROM payment_refunds r JOIN payments p2 ON p2.id=r.payment_id WHERE p2.job_id=j.id),0)) FROM jobs j WHERE j.status!='cancelled'),0)+COALESCE((SELECT SUM(d.total-COALESCE((SELECT SUM(p.amount) FROM debt_payments p WHERE p.credit_sale_id=d.id),0)) FROM credit_sales d),0) total").get().total;
   res.json({from,to,income,expenses,net:income.total-expenses.total,jobs,outstanding});
 });
 
