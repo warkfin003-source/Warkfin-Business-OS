@@ -218,6 +218,58 @@ app.post("/api/purchases", requireAuth, requireOwner, (req,res)=>{
  const tx=db.transaction(()=>{const r=db.prepare("INSERT INTO purchases(purchase_no,supplier_id,product_id,quantity,unit_cost,total,method,reference,notes,recorded_by,account_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)").run(no,b.supplier_id||null,product.id,qty,cost,total,method,b.reference||null,b.notes||null,req.session.user.id,accountId);db.prepare("INSERT INTO stock_movements(product_id,movement_type,quantity,unit_cost,reference,notes,created_by) VALUES(?,'purchase',?,?,?,?,?)").run(product.id,qty,cost,no,b.notes||null,req.session.user.id);db.prepare("UPDATE products SET cost_price=? WHERE id=?").run(cost,product.id);audit(req.session.user.id,"record_purchase","purchase",r.lastInsertRowid,{purchase_no:no,total,quantity:qty,method,account_id:accountId});return r.lastInsertRowid;});
  res.status(201).json({id:tx(),purchase_no:no,total});
 });
+
+/* Supplier accounts payable: settlements reduce outstanding credit purchases. */
+app.post("/api/suppliers/:id/payments",requireAuth,requireOwner,(req,res)=>{
+ const supplierId=Number(req.params.id),b=req.body||{},amount=Number(b.amount),method=b.method||"cash",accountId=b.account_id?Number(b.account_id):null;
+ if(!Number.isInteger(supplierId)||!Number.isFinite(amount)||amount<=0||!["cash","transfer","pos","other"].includes(method))return res.status(400).json({error:"Select a supplier and enter a valid settlement amount and payment channel."});
+ if(["transfer","pos"].includes(method)&&!accountId)return res.status(400).json({error:"Select the bank account or POS settlement account."});
+ const supplier=db.prepare("SELECT id FROM suppliers WHERE id=?").get(supplierId);if(!supplier)return res.status(404).json({error:"Supplier not found."});
+ const outstanding=db.prepare("SELECT COALESCE((SELECT SUM(total) FROM purchases WHERE supplier_id=? AND method='credit'),0)-COALESCE((SELECT SUM(amount) FROM supplier_payments WHERE supplier_id=?),0) balance").get(supplierId,supplierId).balance;
+ if(amount>outstanding+0.009)return res.status(400).json({error:"Settlement exceeds the supplier's outstanding credit balance."});
+ const r=db.prepare("INSERT INTO supplier_payments(supplier_id,amount,method,account_id,reference,notes,paid_by) VALUES(?,?,?,?,?,?,?)").run(supplierId,amount,method,accountId,b.reference||null,b.notes||null,req.session.user.id);
+ audit(req.session.user.id,"settle_supplier_credit","supplier_payment",r.lastInsertRowid,{supplier_id:supplierId,amount,method,account_id:accountId});
+ res.status(201).json({id:r.lastInsertRowid,balance:outstanding-amount});
+});
+app.get("/api/supplier-payments",requireAuth,requireOwner,(req,res)=>res.json(db.prepare("SELECT sp.*,s.name supplier,u.name paid_by_name,a.bank_name,a.account_number FROM supplier_payments sp JOIN suppliers s ON s.id=sp.supplier_id LEFT JOIN users u ON u.id=sp.paid_by LEFT JOIN bank_accounts a ON a.id=sp.account_id ORDER BY sp.id DESC LIMIT 500").all()));
+
+/* Staff shift cash control. */
+app.get("/api/shifts",requireAuth,(req,res)=>{
+ const rows=req.session.user.role==="owner"
+ ?db.prepare("SELECT sh.*,u.name staff_name FROM staff_shifts sh JOIN users u ON u.id=sh.user_id ORDER BY sh.id DESC LIMIT 200").all()
+ :db.prepare("SELECT sh.*,u.name staff_name FROM staff_shifts sh JOIN users u ON u.id=sh.user_id WHERE sh.user_id=? ORDER BY sh.id DESC LIMIT 100").all(req.session.user.id);
+ res.json(rows);
+});
+app.post("/api/shifts/start",requireAuth,(req,res)=>{
+ const opening=Number(req.body?.opening_float||0);
+ if(!Number.isFinite(opening)||opening<0)return res.status(400).json({error:"Enter a valid non-negative opening cash float."});
+ const active=db.prepare("SELECT id FROM staff_shifts WHERE user_id=? AND closed_at IS NULL").get(req.session.user.id);
+ if(active)return res.status(409).json({error:"You already have an open shift. Close it before starting another."});
+ const r=db.prepare("INSERT INTO staff_shifts(user_id,opening_float,opening_note) VALUES(?,?,?)").run(req.session.user.id,opening,String(req.body?.opening_note||"").trim()||null);
+ audit(req.session.user.id,"open_shift","staff_shift",r.lastInsertRowid,{opening_float:opening});
+ res.status(201).json({id:r.lastInsertRowid});
+});
+app.post("/api/shifts/:id/close",requireAuth,(req,res)=>{
+ const id=Number(req.params.id),counted=Number(req.body?.counted_cash);
+ if(!Number.isInteger(id)||!Number.isFinite(counted)||counted<0)return res.status(400).json({error:"Enter a valid physical cash count."});
+ const shift=db.prepare("SELECT * FROM staff_shifts WHERE id=?").get(id);
+ if(!shift)return res.status(404).json({error:"Shift not found."});
+ if(shift.closed_at)return res.status(409).json({error:"This shift is already closed."});
+ if(req.session.user.role!=="owner"&&shift.user_id!==req.session.user.id)return res.status(403).json({error:"You can only close your own shift."});
+ const sums=db.prepare("SELECT "+
+  "(SELECT COALESCE(SUM(amount),0) FROM payments WHERE received_by=? AND method='cash' AND created_at>=?)+"+
+  "(SELECT COALESCE(SUM(amount),0) FROM debt_payments WHERE received_by=? AND method='cash' AND created_at>=?) cash_in,"+
+  "(SELECT COALESCE(SUM(amount),0) FROM expenses WHERE recorded_by=? AND method='cash' AND created_at>=?)+"+
+  "(SELECT COALESCE(SUM(total),0) FROM purchases WHERE recorded_by=? AND method='cash' AND created_at>=?)+"+
+  "(SELECT COALESCE(SUM(amount),0) FROM payment_refunds WHERE refunded_by=? AND method='cash' AND created_at>=?)+"+
+  "(SELECT COALESCE(SUM(amount),0) FROM supplier_payments WHERE paid_by=? AND method='cash' AND created_at>=?) cash_out")
+  .get(shift.user_id,shift.opened_at,shift.user_id,shift.opened_at,shift.user_id,shift.opened_at,shift.user_id,shift.opened_at,shift.user_id,shift.opened_at,shift.user_id,shift.opened_at);
+ const expected=Number((shift.opening_float+sums.cash_in-sums.cash_out).toFixed(2)),variance=Number((counted-expected).toFixed(2));
+ db.prepare("UPDATE staff_shifts SET expected_cash=?,counted_cash=?,variance=?,closed_at=CURRENT_TIMESTAMP,closing_note=? WHERE id=? AND closed_at IS NULL").run(expected,counted,variance,String(req.body?.closing_note||"").trim()||null,id);
+ audit(req.session.user.id,"close_shift","staff_shift",id,{expected_cash:expected,counted_cash:counted,variance});
+ res.json({ok:true,expected_cash:expected,counted_cash:counted,variance});
+});
+
 /* Bank accounts and customer receivables. */
 app.get("/api/bank-accounts",requireAuth,(req,res)=>{
  const rows=db.prepare("SELECT a.*,a.opening_balance+COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.account_id=a.id AND p.method IN ('transfer','pos')),0)+COALESCE((SELECT SUM(d.amount) FROM debt_payments d WHERE d.account_id=a.id AND d.method IN ('transfer','pos')),0)-COALESCE((SELECT SUM(e.amount) FROM expenses e WHERE e.account_id=a.id AND e.method IN ('transfer','pos')),0)-COALESCE((SELECT SUM(x.total) FROM purchases x WHERE x.account_id=a.id AND x.method IN ('transfer','pos')),0)-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.account_id=a.id AND r.method IN ('transfer','pos')),0) balance FROM bank_accounts a WHERE (?='owner' OR a.active=1) ORDER BY a.active DESC,a.bank_name,a.account_name").all(req.session.user.role);
