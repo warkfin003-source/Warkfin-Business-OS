@@ -35,3 +35,9 @@ for (const [label, endpoint] of Object.entries(expected)) {
 assert(app.includes("setPageError") && app.includes("setPageLoading"), "Navigation loading/error state is missing");
 assert(app.includes(">Retry</button>"), "Navigation retry control is missing");
 console.log(`Navigation regression checks passed for ${Object.keys(expected).length} workspace sections.`);
+
+assert(app.includes("const asList=value=>"), "Defensive API-list normalizer is missing");
+assert(app.includes("function Table({headers,rows}){headers=asList(headers);rows=asList(rows).map(row=>asList(row));"), "Table renderer must guard malformed list payloads");
+assert(app.includes("function JobTable({rows,full=false,onStatusChange}){rows=asList(rows);"), "Job table must guard malformed list payloads");
+assert(app.includes('api("/services").then(v=>setServices(asList(v)))'), "Modal service options must normalize API lists");
+console.log("Defensive list-rendering regression checks passed.");
