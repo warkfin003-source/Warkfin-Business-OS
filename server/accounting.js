@@ -248,16 +248,13 @@ function registerAccountingRoutes(app, { db, requireAuth, requireOwner, audit })
     const to=req.query.to||new Date().toISOString().slice(0,10);
     if(!validDate(from)||!validDate(to)||from>to)return res.status(400).json({error:"Enter a valid date range."});
     const rows=db.prepare(`
-      SELECT counterpart.account_type,counterpart.subtype,counterpart.name,
-        SUM(CASE WHEN cash.normal_side='debit' THEN cashline.debit-cashline.credit ELSE cashline.credit-cashline.debit END) amount
-      FROM journal_lines cashline
-      JOIN journal_entries e ON e.id=cashline.journal_entry_id AND e.status='posted'
-      JOIN accounting_accounts cash ON cash.id=cashline.account_id AND cash.subtype IN ('cash','bank')
-      JOIN journal_lines otherline ON otherline.journal_entry_id=e.id AND otherline.id<>cashline.id
-      JOIN accounting_accounts counterpart ON counterpart.id=otherline.account_id
+      SELECT cash.name,cash.subtype,
+        SUM(CASE WHEN cash.normal_side='debit' THEN l.debit-l.credit ELSE l.credit-l.debit END) amount
+      FROM journal_lines l
+      JOIN journal_entries e ON e.id=l.journal_entry_id AND e.status='posted'
+      JOIN accounting_accounts cash ON cash.id=l.account_id AND cash.subtype IN ('cash','bank')
       WHERE e.entry_date BETWEEN ? AND ?
-      GROUP BY counterpart.account_type,counterpart.subtype,counterpart.name
-      ORDER BY counterpart.account_type,counterpart.name
+      GROUP BY cash.id ORDER BY cash.code
     `).all(from,to).map(x=>({...x,amount:money(x.amount)}));
     const net=money(rows.reduce((s,x)=>s+x.amount,0));
     res.json({from,to,rows,net_change_in_cash:net,note:"Cash movement report from posted journals only; opening and closing cash balances require verified opening entries."});
