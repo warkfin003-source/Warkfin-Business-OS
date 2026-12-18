@@ -8,7 +8,7 @@
     "dev:server": "nodemon server/index.js",
     "dev:client": "vite --host 0.0.0.0",
     "build": "vite build",
-    "test": "node scripts/test-finance.js && node scripts/test-navigation.js",
+    "test": "node scripts/test-finance.js && node scripts/test-accounting.js && node scripts/test-navigation.js",
     "start": "node server/index.js",
     "backup": "node scripts/backup.js"
   },
