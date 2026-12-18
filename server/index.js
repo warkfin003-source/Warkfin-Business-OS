@@ -8,6 +8,7 @@ const rateLimit = require("express-rate-limit");
 const bcrypt = require("bcryptjs");
 const db = require("./db");
 const SQLiteSessionStore = require("./session-store");
+const { registerAccountingRoutes } = require("./accounting");
 
 const app = express();
 const PORT = Number(process.env.PORT || 3001);
@@ -357,6 +358,8 @@ app.get("/api/reports/daily", requireAuth, requireOwner, (req,res)=>{
   const jobs=db.prepare("SELECT status,COUNT(*) count,SUM(total) value FROM jobs WHERE date(created_at) BETWEEN ? AND ? GROUP BY status").all(from,to);
   res.json({from,to,payments,expenses:costs,jobs});
 });
+
+registerAccountingRoutes(app, { db, requireAuth, requireOwner, audit });
 
 if (isProd) {
   const dist = path.resolve("./dist");
