@@ -48,6 +48,19 @@ Full double-entry accounting (chart of accounts, journals, general ledger, trial
 
 Do not use it as the sole official accounting record until the remaining controls and tests have been completed. Do not expose the application directly to the public internet.
 
+## Double-entry accounting foundation (v0.7 development)
+
+The accounting workspace adds a separate general ledger with:
+- A seeded, editable chart of accounts and account categories.
+- Owner-only balanced journal posting with debit/credit validation and atomic writes.
+- Journal register and per-account general ledger.
+- Trial balance, profit and loss, balance sheet and cash/bank movement reports.
+- Regression tests for balanced journals, account seeding, income/expense totals and the balance-sheet equation.
+
+**Cutover limitation:** This foundation does not automatically convert existing operational payments, expenses, inventory purchases, supplier balances or receivables into journal entries. It does not invent opening balances. Before accounting reports are used for official reporting, the owner must choose a cutover date, verify cash and bank balances, receivables, payables, inventory valuation, fixed assets, loans and owner equity, then post approved opening journals and reconcile source records. Existing operational records remain untouched.
+
+Cash/bank movement reports include only journal entries posted to accounts marked as cash or bank. They are not yet a complete indirect-method cash flow statement. This is an accounting foundation and still requires real-database migration rehearsal, historical posting rules, reconciliation, acceptance testing and independent review before live accounting use.
+
 ## Requirements
 
 - Windows 10/11 64-bit
