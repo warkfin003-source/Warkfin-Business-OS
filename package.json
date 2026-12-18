@@ -1,6 +1,6 @@
 {
   "name": "warkfin-business-os",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "private": true,
   "description": "Warkfin ICT Center Business Management System",
   "scripts": {
@@ -8,7 +8,7 @@
     "dev:server": "nodemon server/index.js",
     "dev:client": "vite --host 0.0.0.0",
     "build": "vite build",
-    "test": "node scripts/test-finance.js && node scripts/test-accounting.js && node scripts/test-navigation.js",
+    "test": "node scripts/test-finance.js && node scripts/test-accounting.js && node scripts/test-navigation.js && node scripts/test-session-security.js",
     "start": "node server/index.js",
     "backup": "node scripts/backup.js"
   },

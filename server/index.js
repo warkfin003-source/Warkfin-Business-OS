@@ -34,13 +34,30 @@ app.use(session({
 
 const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: "draft-7", legacyHeaders: false });
 const safeUser = u => ({ id: u.id, name: u.name, email: u.email, role: u.role, active: !!u.active });
+// Re-check account status and role on every request. This immediately revokes
+// sessions after an owner disables an account and prevents stale role privileges.
+app.use("/api", (req,res,next) => {
+  const sessionUser = req.session?.user;
+  if (!sessionUser) return next();
+  const current = db.prepare("SELECT id,name,email,role,active FROM users WHERE id=?").get(sessionUser.id);
+  if (!current || !current.active) {
+    return req.session.destroy(err => {
+      res.clearCookie("connect.sid", { path: "/" });
+      if (err) return res.status(500).json({ error: "Could not end inactive session." });
+      return res.status(401).json({ error: "Your account is inactive. Contact the owner." });
+    });
+  }
+  // Reflect a changed role/name/email without requiring a fresh login.
+  req.session.user = safeUser(current);
+  next();
+});
 const requireAuth = (req,res,next) => req.session.user ? next() : res.status(401).json({error:"Please sign in."});
 const requireOwner = (req,res,next) => req.session.user?.role === "owner" ? next() : res.status(403).json({error:"Owner permission required."});
 const audit = (userId, action, entity, entityId, details={}) =>
   db.prepare("INSERT INTO audit_logs (user_id,action,entity,entity_id,details) VALUES (?,?,?,?,?)")
     .run(userId, action, entity, entityId || null, JSON.stringify(details));
 
-app.get("/api/health", (req,res) => res.json({ok:true, app:"Warkfin Business OS", version:"0.8.1"}));
+app.get("/api/health", (req,res) => res.json({ok:true, app:"Warkfin Business OS", version:"0.8.2"}));
 
 app.post("/api/auth/login", loginLimiter, (req,res) => {
   const {email,password} = req.body || {};
