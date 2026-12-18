@@ -62,7 +62,8 @@ function installAccountingSchema(db) {
     CREATE INDEX IF NOT EXISTS idx_journal_entries_date ON journal_entries(entry_date,status);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_journal_entries_source_unique
       ON journal_entries(source_type,source_id)
-      WHERE source_type IS NOT NULL AND source_id IS NOT NULL;
+      WHERE source_type IN ('payment','refund','expense','purchase','credit_sale','debt_payment','supplier_payment')
+        AND source_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_journal_lines_account ON journal_lines(account_id,journal_entry_id);
   `);
   const insert = db.prepare("INSERT OR IGNORE INTO accounting_accounts(code,name,account_type,subtype,normal_side,system_account) VALUES(?,?,?,?,?,1)");
