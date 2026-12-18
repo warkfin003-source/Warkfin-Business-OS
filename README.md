@@ -9,120 +9,34 @@ A local-first operations application for **Warkfin ICT Center**.
 - WhatsApp / Call: 08166017588
 - Public sign-off: Rt. Hon. Warkfin Emmanuel
 
-## Included in this build
+## Production server startup
 
-- React + Vite interface and Express API.
-- Local SQLite database and persistent SQLite-backed login sessions.
-- Owner and staff sign-in, individual staff accounts and role-based access.
-- Customer records with phone, email, institution, faculty, department, matriculation/registration number, programme, level and customer reference number.
-- Job tickets with selectable received date, expected completion date, customer identity, job status and staff assignment.
-- Owner staff account creation, activation and deactivation controls.
-- Payment recording and payment history with Cash, Bank Transfer and POS Terminal (Moniepoint) channels.
-- Bank account registry with opening balances, linked settlement accounts and calculated balances.
-- Bank-account attribution for transfers/POS receipts, expenses, purchases, refunds and debt collections.
-- Customer credit-sale invoices, due dates, part-payments, outstanding balances and debt collection history.
-- Existing unpaid job balances surfaced in the Debtors workspace.
-- Printable payment receipts (browser print dialog; save as PDF is available in the browser).
-- Owner-only expense recording.
-- Owner-editable service names, categories, units, prices and availability.
-- UNICAL, JAMB, NYSC, academic, professional and general ICT service catalogue seeded idempotently.
-- Daily activity reports, a cashbook and a report-summary API.
-- Inventory catalogue, stock-on-hand ledger and manual stock adjustments.
-- Supplier directory and stock purchase recording (purchases automatically increase stock).
-- Audited payment refunds; original payment records are retained and refund totals cannot exceed the original payment.
-- Supplier credit settlement tracking with overpayment protection and bank/cashbook integration.
-- Staff cash shifts with opening float, expected cash, physical cash count and variance records.
-- Integrity-checked SQLite backups with configurable retention (30 days by default).
-- Integrity-checked restore utility that refuses to run while the application server is active and preserves a pre-restore database copy.
-- Windows Task Scheduler installer for daily 10:00 PM backups.
-- SQLite online backup command.
-- Responsive desktop/tablet/mobile layout.
+The production server must run with `NODE_ENV=production` so Express serves the built React frontend from `dist/`. Starting `node server/index.js` without that environment setting starts the API but does not serve the website UI, which can look like a blank page.
 
-The seeded catalogue includes the existing ICT services plus the services requested for UNICAL, JAMB, NYSC, academic work, professional documents, NIN, WAEC/NECO and other registrations. Prices start at ₦0 and must be set by the owner before use; no prices have been invented.
-
-## Important status
-
-This is a **development / pilot build, not a fully completed accounting package**. The owner must test every workflow with sample data and verify backups before live business use. **Payment-channel note:** Moniepoint POS transactions are recorded manually with terminal/provider and reference details. This release does not connect to Moniepoint's API, initiate charges, or automatically verify settlements. Bank balances are calculated from transactions recorded in this application; they are not live bank balances and must be reconciled against bank statements and Moniepoint settlement reports.
-
-Full double-entry accounting (chart of accounts, journals, general ledger, trial balance and financial statements), payroll, tax handling, granular staff permissions, customer statements, and secure remote access are not yet implemented. Supplier settlements and cash shifts are operational controls, not a replacement for a double-entry accounting ledger. Stock purchases and refunds remain operational records rather than a complete audited accounting ledger. The operating difference is not audited net profit. Continue testing with sample records and retain official source records until accounting and restore controls have been completed. Do not expose the application directly to the public internet.
-
-Do not use it as the sole official accounting record until the remaining controls and tests have been completed. Do not expose the application directly to the public internet.
-
-## Requirements
-
-- Windows 10/11 64-bit
-- Node.js 20 LTS or later (the source was previously tested by the owner with Node 26)
-- 8 GB RAM minimum; 16 GB recommended
-- Trusted local network for the five-computer pilot
-
-## Install / update on Windows
-
-1. Keep a separate copy of your existing `data` folder and `.env` file. Never replace them with files from a source ZIP.
-2. Extract this project to a new folder, or back up your current source folder before replacing source files.
-3. Copy your existing `.env` into the new project folder. Do not share it.
-4. Open PowerShell in the project folder and run:
+From PowerShell in the project directory:
 
 ```powershell
-npm.cmd install
 npm.cmd run build
 $env:NODE_ENV = "production"
 npm.cmd start
 ```
 
-5. Open `http://localhost:3001` on the host computer.
+Keep that window open while the server is in use. To run the server in the background with logs, use `scripts\\start-server.cmd`. The host startup task installed by `scripts\\setup-lan.ps1` uses this production-mode launcher and writes logs to `logs\\server.log` and `logs\\server-error.log`.
 
-For development, run `npm.cmd run dev` and open `http://localhost:5173`.
+## Existing installation and data protection
 
-## Owner login
+Keep the existing `.env` file and `data\\warkfin.sqlite` database. Never replace either with repository copies. Before updating source code, make a verified SQLite backup and a separate copy of `.env` and `data\\`.
 
-Use the owner email and password already stored in your existing database. The bootstrap variables in `.env` create an owner only when the database has no owner; editing them later does not reset an existing password. Never delete `data/warkfin.sqlite` to fix a login issue.
+## Current release status
 
-## Backup
+Version 0.6.0 is an operational pilot, not a completed accounting package. It includes owner/staff access, customers, jobs, services, payments, expenses, inventory, suppliers, purchases, refunds, cashbook, staff shifts and SQLite backups. The repository's automated tests and production build must pass, followed by real browser acceptance tests on the host and staff devices.
 
-The built-in SQLite online backup command can run while the application is open. In PowerShell:
+Full double-entry accounting, historical accounting migration, granular staff permissions, bank and POS settlement reconciliation, Moniepoint API/webhook integration, and complete security/remote-access acceptance remain outstanding. Do not treat operational cashbook reports as audited profit or use the application as the sole official accounting record until those controls are completed.
 
-```powershell
-npm.cmd run backup
-```
+## Five-computer private access
 
-Backups are written to `data/backups` by default. Copy backups to an external drive regularly. Keep the original database and backups safe. Restore must be performed only after stopping the server. Run `node scripts/restore.js <backup-file.sqlite>` with the selected backup path; the utility validates the file and preserves the current database before replacing it. Install the daily Windows task by running `powershell -ExecutionPolicy Bypass -File .\\scripts\\install-backup-task.ps1` from the project folder.
+Use NetBird Cloud to connect the HP host and each staff computer to the same private network. Staff access the application at `http://<HP-NetBird-IP>:3001`. Restrict Windows Firewall TCP 3001 to the exact authorised NetBird peer IPs. Do not expose port 3001 or 5173 to the public internet and do not configure router port forwarding. The host must remain powered on, awake and connected to the internet.
 
-## Version 0.3 modules
+## Backups
 
-- Inventory: products, SKU, category, unit, cost/selling price, reorder level and stock balance. Stock balances are calculated from the movement ledger.
-- Stock adjustments: owner-only stock-in / stock-out entries with reference and reason. Negative stock is blocked.
-- Suppliers: supplier contact directory.
-- Purchases: records supplier, product, quantity, unit cost and payment method; updates stock in one database transaction. Credit purchases are excluded from cash paid-out until supplier settlements are recorded in the Supplier Accounts Payable workflow.
-- Refunds: owner-only refund records tied to original payments; cannot exceed the remaining refundable amount. Original payments are retained.
-- Cashbook: receipts, expenses, purchases paid immediately and refunds, with daily totals. Cash Shifts provide expected-versus-counted physical cash reconciliation. Supplier settlements are included in the cashbook. This is still a cash movement summary, not double-entry accounting.
-
-## Host startup and private LAN configuration
-
-For automatic host startup and a restricted local-network firewall rule, run PowerShell as Administrator and execute:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\\scripts\\setup-lan.ps1
-```
-
-This allows TCP 3001 only from the local subnet on Windows Private network profiles and creates a logon startup task for the current Windows account. Confirm that the network is trusted and marked Private. Never enable public-network access or router port forwarding.
-
-## Five-computer local network pilot
-
-- Keep the host laptop and four staff computers on the same trusted private LAN.
-- Find the host IPv4 address using `ipconfig`.
-- Open `http://HOST-IP:3001` from staff computers after starting production mode.
-- Allow Node.js through Windows Defender Firewall only on the Private network when prompted.
-- Do not configure router port forwarding or expose ports 3001/5173 to the public internet.
-
-## Data protection
-
-Do not store customer passwords, BVN, NIN values, passport scans or other sensitive identity documents in this starter. Use one login per staff member. Protect the host laptop and external backups. Never upload `.env`, `data/` or customer records to a public repository.
-
-
-## Version 0.6.0 verification
-
-The additive customer/job migration adds optional customer academic/contact identifiers and an explicit job date without deleting or replacing existing customer or job records. The owner can create individual staff logins from Staff Accounts and suspend or restore staff access. Existing staff passwords and owner credentials are not reset.
-
-## Version 0.5.1 verification
-
-The test command runs finance regression checks and workspace navigation regression checks. The navigation test verifies that all 16 workspace sections have a matching client data endpoint and backend route, and that the workspace loading/error/retry feedback remains present. This is a route-wiring regression check; it does not replace browser-based acceptance testing on the host and staff devices.
+Run `npm.cmd run backup` for an online SQLite backup. Install the daily backup task with `powershell -ExecutionPolicy Bypass -File .\\scripts\\install-backup-task.ps1`. Keep an additional copy of backups on a separate external drive and test restore procedures before launch.
