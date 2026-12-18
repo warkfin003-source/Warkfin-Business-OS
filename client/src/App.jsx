@@ -4,7 +4,7 @@ import {Activity,ArrowDownRight,ArrowUpRight,BriefcaseBusiness,ChartNoAxesCombin
 const asList=value=>{if(Array.isArray(value))return value;if(value&&typeof value==="object"){for(const key of ["rows","items","results","data"])if(Array.isArray(value[key]))return value[key];}return [];};
 const money=n=>new Intl.NumberFormat("en-NG",{style:"currency",currency:"NGN",maximumFractionDigits:2}).format(Number(n||0));
 const todayWAT=()=>{const p=new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Lagos",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());return p.find(x=>x.type==="year").value+"-"+p.find(x=>x.type==="month").value+"-"+p.find(x=>x.type==="day").value;};
-const dateTime=s=>{if(!s)return "—";const raw=String(s);const normalized=/([zZ]|[+-]\\d{2}:?\\d{2})$/.test(raw)?raw:(raw.includes("T")?raw+"Z":raw.replace(" ","T")+"Z");const d=new Date(normalized);return Number.isNaN(d.getTime())?raw:new Intl.DateTimeFormat("en-NG",{timeZone:"Africa/Lagos",dateStyle:"medium",timeStyle:"short",hour12:true}).format(d)+" WAT";};
+const dateTime=s=>{if(!s)return "—";const raw=String(s);const normalized=/([zZ]|[+-]\d{2}:?\d{2})$/.test(raw)?raw:(raw.includes("T")?raw+"Z":raw.replace(" ","T")+"Z");const d=new Date(normalized);return Number.isNaN(d.getTime())?raw:new Intl.DateTimeFormat("en-NG",{timeZone:"Africa/Lagos",dateStyle:"medium",timeStyle:"short",hour12:true}).format(d)+" WAT";};
 const timeWAT=()=>new Intl.DateTimeFormat("en-NG",{timeZone:"Africa/Lagos",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:true}).format(new Date());
 const toWATISOString=value=>value?new Date(value+":00+01:00").toISOString():null;
 async function api(url,opts={}) {
