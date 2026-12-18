@@ -1,4 +1,4 @@
-# Warkfin Business OS — v0.7.0 accounting foundation
+# Warkfin Business OS — v0.8.0 accounting foundation
 
 A local-first operations application for **Warkfin ICT Center**.
 
@@ -44,11 +44,11 @@ The seeded catalogue includes the existing ICT services plus the services reques
 
 This is a **development / pilot build, not a fully completed accounting package**. The owner must test every workflow with sample data and verify backups before live business use. **Payment-channel note:** Moniepoint POS transactions are recorded manually with terminal/provider and reference details. This release does not connect to Moniepoint's API, initiate charges, or automatically verify settlements. Bank balances are calculated from transactions recorded in this application; they are not live bank balances and must be reconciled against bank statements and Moniepoint settlement reports.
 
-The v0.7.0 release adds the core double-entry ledger, chart of accounts, journals, general ledger and basic financial reports. The operational posting phase adds automatic journals for new customer receipts, expenses, inventory purchases, refunds, credit sales, debt collections and supplier settlements. Historical accounting cutover, full bank/POS reconciliation, payroll, tax handling, granular staff permissions, customer statements and hardened secure remote access remain outstanding. Supplier settlements and cash shifts are operational controls, not a replacement for a double-entry accounting ledger. Stock purchases and refunds remain operational records rather than a complete audited accounting ledger. The operating difference is not audited net profit. Continue testing with sample records and retain official source records until accounting and restore controls have been completed. Do not expose the application directly to the public internet.
+The v0.8.0 release adds the core double-entry ledger, chart of accounts, journals, general ledger and basic financial reports. The operational posting phase adds automatic journals for new customer receipts, expenses, inventory purchases, refunds, credit sales, debt collections and supplier settlements. Historical accounting cutover, full bank/POS reconciliation, payroll, tax handling, granular staff permissions, customer statements and hardened secure remote access remain outstanding. Supplier settlements and cash shifts are operational controls, not a replacement for a double-entry accounting ledger. Stock purchases and refunds remain operational records rather than a complete audited accounting ledger. The operating difference is not audited net profit. Continue testing with sample records and retain official source records until accounting and restore controls have been completed. Do not expose the application directly to the public internet.
 
 Do not use it as the sole official accounting record until the remaining controls and tests have been completed. Do not expose the application directly to the public internet.
 
-## Double-entry accounting foundation (v0.7.0)
+## Double-entry accounting foundation (v0.8.0)
 
 The accounting workspace adds a separate general ledger with:
 - A seeded, editable chart of accounts and account categories.
