@@ -202,6 +202,19 @@ ensureColumn("expenses","account_id","INTEGER REFERENCES bank_accounts(id)");
 ensureColumn("purchases","account_id","INTEGER REFERENCES bank_accounts(id)");
 ensureColumn("payment_refunds","account_id","INTEGER REFERENCES bank_accounts(id)");
 
+/* Additive customer and job detail migration. Existing rows remain valid. */
+const ensureColumn=(table,column,definition)=>{
+ const cols=db.prepare(`PRAGMA table_info(${table})`).all().map(x=>x.name);
+ if(!cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+};
+for (const [table,column,definition] of [
+ ["customers","customer_no","TEXT"],["customers","institution","TEXT"],["customers","faculty","TEXT"],
+ ["customers","department","TEXT"],["customers","matric_no","TEXT"],["customers","programme","TEXT"],
+ ["customers","level","TEXT"],["customers","alternate_phone","TEXT"],["jobs","job_date","TEXT"]
+]) ensureColumn(table,column,definition);
+db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_customers_customer_no ON customers(customer_no) WHERE customer_no IS NOT NULL AND customer_no<>''");
+db.exec("CREATE INDEX IF NOT EXISTS idx_customers_matric_no ON customers(matric_no)");
+db.exec("CREATE INDEX IF NOT EXISTS idx_jobs_job_date ON jobs(job_date)");
 // Seed the service catalogue without overwriting existing prices or activation settings.
 // INSERT OR IGNORE makes this safe for an existing database with the original 12 services.
 const defaults = [
