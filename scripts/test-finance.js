@@ -13,6 +13,10 @@ const db = require("../server/db");
 try {
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(x => x.name);
   for (const name of ["bank_accounts", "credit_sales", "debt_payments", "supplier_payments", "staff_shifts"]) assert(tables.includes(name), "Missing table: " + name);
+  for (const [table,column] of [["customers","customer_no"],["customers","phone"],["customers","email"],["customers","institution"],["customers","faculty"],["customers","department"],["customers","matric_no"],["customers","programme"],["customers","level"],["customers","alternate_phone"],["jobs","job_date"]]) {
+    const cols=db.prepare("PRAGMA table_info(" + table + ")").all().map(x=>x.name);
+    assert(cols.includes(column), "Missing customer/job migration column " + table + "." + column);
+  }
   for (const [table, column] of [["payments","account_id"],["payments","terminal_provider"],["expenses","account_id"],["purchases","account_id"],["payment_refunds","account_id"]]) {
     const cols = db.prepare("PRAGMA table_info(" + table + ")").all().map(x => x.name);
     assert(cols.includes(column), "Missing migrated column " + table + "." + column);

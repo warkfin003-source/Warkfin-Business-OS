@@ -1,4 +1,4 @@
-# Warkfin Business OS — v0.5.1 operations controls
+# Warkfin Business OS — v0.6.0 customer and job workflows
 
 A local-first operations application for **Warkfin ICT Center**.
 
@@ -14,7 +14,9 @@ A local-first operations application for **Warkfin ICT Center**.
 - React + Vite interface and Express API.
 - Local SQLite database and persistent SQLite-backed login sessions.
 - Owner and staff sign-in, individual staff accounts and role-based access.
-- Customer records, service catalogue, job tickets, job status and staff assignment.
+- Customer records with phone, email, institution, faculty, department, matriculation/registration number, programme, level and customer reference number.
+- Job tickets with selectable received date, expected completion date, customer identity, job status and staff assignment.
+- Owner staff account creation, activation and deactivation controls.
 - Payment recording and payment history with Cash, Bank Transfer and POS Terminal (Moniepoint) channels.
 - Bank account registry with opening balances, linked settlement accounts and calculated balances.
 - Bank-account attribution for transfers/POS receipts, expenses, purchases, refunds and debt collections.
@@ -116,6 +118,10 @@ This allows TCP 3001 only from the local subnet on Windows Private network profi
 
 Do not store customer passwords, BVN, NIN values, passport scans or other sensitive identity documents in this starter. Use one login per staff member. Protect the host laptop and external backups. Never upload `.env`, `data/` or customer records to a public repository.
 
+
+## Version 0.6.0 verification
+
+The additive customer/job migration adds optional customer academic/contact identifiers and an explicit job date without deleting or replacing existing customer or job records. The owner can create individual staff logins from Staff Accounts and suspend or restore staff access. Existing staff passwords and owner credentials are not reset.
 
 ## Version 0.5.1 verification
 
