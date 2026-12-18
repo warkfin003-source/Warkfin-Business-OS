@@ -38,7 +38,7 @@ const audit = (userId, action, entity, entityId, details={}) =>
   db.prepare("INSERT INTO audit_logs (user_id,action,entity,entity_id,details) VALUES (?,?,?,?,?)")
     .run(userId, action, entity, entityId || null, JSON.stringify(details));
 
-app.get("/api/health", (req,res) => res.json({ok:true, app:"Warkfin Business OS", version:"0.5.1"}));
+app.get("/api/health", (req,res) => res.json({ok:true, app:"Warkfin Business OS", version:"0.6.0"}));
 
 app.post("/api/auth/login", loginLimiter, (req,res) => {
   const {email,password} = req.body || {};
@@ -333,6 +333,16 @@ app.patch("/api/staff/:id/active", requireAuth, requireOwner, (req,res)=>{
   db.prepare("UPDATE users SET active=? WHERE id=?").run(active,req.params.id);
   audit(req.session.user.id,"change_active","user",Number(req.params.id),{active:!!active});
   res.json({ok:true});
+});
+app.patch("/api/staff/:id/active", requireAuth, requireOwner, (req,res)=>{
+ const id=Number(req.params.id), active=req.body?.active?1:0;
+ if(!Number.isInteger(id)) return res.status(400).json({error:"Invalid staff account."});
+ if(id===req.session.user.id) return res.status(400).json({error:"You cannot deactivate your own account."});
+ const target=db.prepare("SELECT id,role FROM users WHERE id=?").get(id);
+ if(!target) return res.status(404).json({error:"Staff account not found."});
+ if(target.role==="owner" && active===0) return res.status(403).json({error:"Owner accounts cannot be disabled from the staff screen."});
+ db.prepare("UPDATE users SET active=? WHERE id=?").run(active,id);
+ audit(req.session.user.id,"change_active","user",id,{active:!!active}); res.json({ok:true});
 });
 app.get("/api/reports/summary", requireAuth, requireOwner, (req,res)=>{
   const from=req.query.from||new Date().toISOString().slice(0,10);
