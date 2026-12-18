@@ -203,7 +203,7 @@ ensureColumn("purchases","account_id","INTEGER REFERENCES bank_accounts(id)");
 ensureColumn("payment_refunds","account_id","INTEGER REFERENCES bank_accounts(id)");
 
 /* Additive customer and job detail migration. Existing rows remain valid. */
-const ensureCustomerColumn=(table,column,definition)=>{
+const ensureColumn=(table,column,definition)=>{
  const cols=db.prepare(`PRAGMA table_info(${table})`).all().map(x=>x.name);
  if(!cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
 };
