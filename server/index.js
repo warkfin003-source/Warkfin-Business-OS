@@ -104,46 +104,32 @@ app.patch("/api/services/:id", requireAuth, requireOwner, (req,res)=>{
   res.json({ok:true});
 });
 
-app.get("/api/customers", requireAuth, (req,res)=>res.json(db.prepare("SELECT * FROM customers ORDER BY id DESC LIMIT 300").all()));
+app.get("/api/customers", requireAuth, (req,res)=>res.json(db.prepare("SELECT * FROM customers ORDER BY id DESC LIMIT 1000").all()));
 app.post("/api/customers", requireAuth, (req,res)=>{
-  const {name,phone="",email="",notes=""}=req.body||{};
-  if(!name?.trim()) return res.status(400).json({error:"Customer name is required."});
-  const r=db.prepare("INSERT INTO customers(name,phone,email,notes,created_by) VALUES(?,?,?,?,?)").run(name.trim(),phone.trim(),email.trim(),notes.trim(),req.session.user.id);
-  audit(req.session.user.id,"create","customer",r.lastInsertRowid,{name});
-  res.status(201).json({id:r.lastInsertRowid});
+ const b=req.body||{}, name=String(b.name||"").trim(), phone=String(b.phone||"").trim(), email=String(b.email||"").trim();
+ if(!name) return res.status(400).json({error:"Customer name is required."});
+ if(email && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return res.status(400).json({error:"Enter a valid customer email address."});
+ const customerNo=String(b.customer_no||"").trim()||null;
+ try {
+  const r=db.prepare("INSERT INTO customers(name,phone,email,notes,created_by,customer_no,institution,faculty,department,matric_no,programme,level,alternate_phone) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)").run(name,phone,email,String(b.notes||"").trim(),req.session.user.id,customerNo,String(b.institution||"").trim(),String(b.faculty||"").trim(),String(b.department||"").trim(),String(b.matric_no||"").trim(),String(b.programme||"").trim(),String(b.level||"").trim(),String(b.alternate_phone||"").trim());
+  audit(req.session.user.id,"create","customer",r.lastInsertRowid,{name,customer_no:customerNo,matric_no:b.matric_no||null}); res.status(201).json({id:r.lastInsertRowid});
+ } catch(e) { res.status(409).json({error:"Customer reference number already exists or customer could not be saved."}); }
 });
-
 app.get("/api/jobs", requireAuth, (req,res)=>{
-  const rows=db.prepare(`SELECT j.*,c.name customer,c.phone phone,s.name service,u.name assigned_staff
-    FROM jobs j LEFT JOIN customers c ON c.id=j.customer_id
-    LEFT JOIN services s ON s.id=j.service_id LEFT JOIN users u ON u.id=j.assigned_to
-    ORDER BY j.id DESC LIMIT 500`).all();
-  res.json(rows);
+ const rows=db.prepare("SELECT j.*,c.name customer,c.phone phone,c.email customer_email,c.customer_no,c.matric_no,c.faculty,c.department,c.institution,s.name service,u.name assigned_staff FROM jobs j LEFT JOIN customers c ON c.id=j.customer_id LEFT JOIN services s ON s.id=j.service_id LEFT JOIN users u ON u.id=j.assigned_to ORDER BY COALESCE(j.job_date,date(j.created_at)) DESC,j.id DESC LIMIT 1000").all(); res.json(rows);
 });
 app.post("/api/jobs", requireAuth, (req,res)=>{
-  const b=req.body||{};
-  if(!b.description?.trim()) return res.status(400).json({error:"Describe the customer job."});
-  const qty=Math.max(0.01,Number(b.quantity)||1), price=Math.max(0,Number(b.unit_price)||0), total=qty*price;
-  const next=db.prepare("SELECT COALESCE(MAX(id),0)+1 n FROM jobs").get().n;
-  const jobNo=`WIC-${new Date().getFullYear()}-${String(next).padStart(5,"0")}`;
-  const assigned=(req.session.user.role==="owner" && b.assigned_to) ? Number(b.assigned_to) : req.session.user.id;
-  const r=db.prepare(`INSERT INTO jobs(job_no,customer_id,service_id,description,quantity,unit_price,total,assigned_to,created_by,due_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?)`).run(jobNo,b.customer_id||null,b.service_id||null,b.description.trim(),qty,price,total,assigned,req.session.user.id,b.due_at||null);
-  audit(req.session.user.id,"create","job",r.lastInsertRowid,{jobNo,total});
-  res.status(201).json({id:r.lastInsertRowid,job_no:jobNo,total});
+ const b=req.body||{}; if(!b.description?.trim()) return res.status(400).json({error:"Describe the customer job."});
+ const qty=Number(b.quantity??1), price=Number(b.unit_price??0);
+ if(!Number.isFinite(qty)||qty<=0||!Number.isFinite(price)||price<0) return res.status(400).json({error:"Enter a valid quantity and non-negative unit price."});
+ if(b.customer_id&&!db.prepare("SELECT id FROM customers WHERE id=?").get(Number(b.customer_id))) return res.status(400).json({error:"Selected customer does not exist."});
+ const total=qty*price, jobDate=String(b.job_date||new Date().toISOString().slice(0,10));
+ if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(jobDate)) return res.status(400).json({error:"Enter a valid job date."});
+ const next=db.prepare("SELECT COALESCE(MAX(id),0)+1 n FROM jobs").get().n, jobNo="WIC-"+jobDate.slice(0,4)+"-"+String(next).padStart(5,"0");
+ const assigned=(req.session.user.role==="owner" && b.assigned_to) ? Number(b.assigned_to) : req.session.user.id;
+ const r=db.prepare("INSERT INTO jobs(job_no,customer_id,service_id,description,quantity,unit_price,total,assigned_to,created_by,due_at,job_date) VALUES(?,?,?,?,?,?,?,?,?,?,?)").run(jobNo,b.customer_id||null,b.service_id||null,b.description.trim(),qty,price,total,assigned,req.session.user.id,b.due_at||null,jobDate);
+ audit(req.session.user.id,"create","job",r.lastInsertRowid,{jobNo,total,job_date:jobDate}); res.status(201).json({id:r.lastInsertRowid,job_no:jobNo,total,job_date:jobDate});
 });
-app.patch("/api/jobs/:id/status", requireAuth, (req,res)=>{
-  const allowed=["received","in_progress","ready","completed","cancelled"];
-  const {status}=req.body||{};
-  if(!allowed.includes(status)) return res.status(400).json({error:"Invalid job status."});
-  const job=db.prepare("SELECT * FROM jobs WHERE id=?").get(req.params.id);
-  if(!job) return res.status(404).json({error:"Job not found."});
-  if(req.session.user.role!=="owner" && job.assigned_to!==req.session.user.id) return res.status(403).json({error:"You can only update jobs assigned to you."});
-  db.prepare("UPDATE jobs SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(status,job.id);
-  audit(req.session.user.id,"update_status","job",job.id,{from:job.status,to:status});
-  res.json({ok:true});
-});
-
 app.post("/api/payments", requireAuth, (req,res)=>{
   const b=req.body||{}, job_id=b.job_id, amount=b.amount, method=b.method||"cash", reference=b.reference||"";
   const value=Number(amount), accountId=b.account_id?Number(b.account_id):null;
