@@ -126,3 +126,22 @@ The additive customer/job migration adds optional customer academic/contact iden
 ## Version 0.5.1 verification
 
 The test command runs finance regression checks and workspace navigation regression checks. The navigation test verifies that all 16 workspace sections have a matching client data endpoint and backend route, and that the workspace loading/error/retry feedback remains present. This is a route-wiring regression check; it does not replace browser-based acceptance testing on the host and staff devices.
+
+## Production-mode server startup correction
+
+The production server must run with `NODE_ENV=production` so Express serves the built React frontend from `dist/`. Starting `node server/index.js` without that environment setting starts the API but does not serve the website UI, which can look like a blank page.
+
+From PowerShell in the project directory:
+
+```powershell
+npm.cmd run build
+$env:NODE_ENV = "production"
+npm.cmd start
+```
+
+Keep that window open while the server is in use. The `scripts/start-server.cmd` launcher sets production mode and writes output to `logs/server.log` and `logs/server-error.log`. The updated `scripts/setup-lan.ps1` installs a Windows logon task that uses this launcher.
+
+For NetBird remote access, retain a separate Windows Firewall rule restricted to the exact authorised NetBird peer IP addresses. Do not expose port 3001 or 5173 to the public internet and do not configure router port forwarding.
+
+**Release status:** v0.6.0 remains an operational pilot, not a completed accounting package. Full double-entry accounting, historical accounting migration, granular staff permissions, bank/POS settlement reconciliation, Moniepoint API/webhook integration, and complete security/remote-access acceptance remain outstanding. Do not treat operational cashbook reports as audited profit or use the application as the sole official accounting record until those controls are completed.
+
