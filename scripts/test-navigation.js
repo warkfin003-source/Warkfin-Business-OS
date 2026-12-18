@@ -26,10 +26,11 @@ const expected = {
 };
 
 for (const [label, endpoint] of Object.entries(expected)) {
-  const key = /^[A-Za-z_$][\\w$]*$/.test(label) ? label : JSON.stringify(label);\n  assert(app.includes(`${key}:${JSON.stringify(endpoint)}`), `Navigation loader is missing ${label} -> ${endpoint}`);
-  const route = endpoint.replace(/^\//, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  assert(server.includes(`"/api/${endpoint.replace(/^\//, "")}"`) || server.includes(`'/api/${endpoint.replace(/^\//, "")}'`) || server.includes(`"/api${endpoint}"`) || server.includes(`'/api${endpoint}'`), `Backend route is missing for ${label}: ${endpoint}`);
+  const key = label.includes(" ") ? JSON.stringify(label) : label;
+  assert(app.includes(`${key}:${JSON.stringify(endpoint)}`), `Navigation loader is missing ${label} -> ${endpoint}`);
+  const apiPath = "/api" + endpoint;
+  assert(server.includes(`"${apiPath}"`) || server.includes(`'${apiPath}'`), `Backend route is missing for ${label}: ${apiPath}`);
 }
 assert(app.includes("setPageError") && app.includes("setPageLoading"), "Navigation loading/error state is missing");
-assert(app.includes("Retry</button>") || app.includes(">Retry</button>"), "Navigation retry control is missing");
+assert(app.includes(">Retry</button>"), "Navigation retry control is missing");
 console.log(`Navigation regression checks passed for ${Object.keys(expected).length} workspace sections.`);
