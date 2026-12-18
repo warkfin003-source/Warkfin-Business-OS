@@ -39,7 +39,7 @@ const audit = (userId, action, entity, entityId, details={}) =>
   db.prepare("INSERT INTO audit_logs (user_id,action,entity,entity_id,details) VALUES (?,?,?,?,?)")
     .run(userId, action, entity, entityId || null, JSON.stringify(details));
 
-app.get("/api/health", (req,res) => res.json({ok:true, app:"Warkfin Business OS", version:"0.6.0"}));
+app.get("/api/health", (req,res) => res.json({ok:true, app:"Warkfin Business OS", version:"0.7.0"}));
 
 app.post("/api/auth/login", loginLimiter, (req,res) => {
   const {email,password} = req.body || {};
