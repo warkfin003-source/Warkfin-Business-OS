@@ -328,22 +328,17 @@ app.post("/api/staff", requireAuth, requireOwner, (req,res)=>{
   }catch(e){res.status(409).json({error:"An account with that email already exists."});}
 });
 app.patch("/api/staff/:id/active", requireAuth, requireOwner, (req,res)=>{
-  const active=req.body?.active?1:0;
-  if(Number(req.params.id)===req.session.user.id) return res.status(400).json({error:"You cannot deactivate your own account."});
-  db.prepare("UPDATE users SET active=? WHERE id=?").run(active,req.params.id);
-  audit(req.session.user.id,"change_active","user",Number(req.params.id),{active:!!active});
+  const id=Number(req.params.id), active=req.body?.active?1:0;
+  if(!Number.isInteger(id)) return res.status(400).json({error:"Invalid staff account."});
+  if(id===req.session.user.id) return res.status(400).json({error:"You cannot deactivate your own account."});
+  const target=db.prepare("SELECT id,role FROM users WHERE id=?").get(id);
+  if(!target) return res.status(404).json({error:"Staff account not found."});
+  if(target.role==="owner" && active===0) return res.status(403).json({error:"Owner accounts cannot be disabled from the staff screen."});
+  db.prepare("UPDATE users SET active=? WHERE id=?").run(active,id);
+  audit(req.session.user.id,"change_active","user",id,{active:!!active});
   res.json({ok:true});
 });
-app.patch("/api/staff/:id/active", requireAuth, requireOwner, (req,res)=>{
- const id=Number(req.params.id), active=req.body?.active?1:0;
- if(!Number.isInteger(id)) return res.status(400).json({error:"Invalid staff account."});
- if(id===req.session.user.id) return res.status(400).json({error:"You cannot deactivate your own account."});
- const target=db.prepare("SELECT id,role FROM users WHERE id=?").get(id);
- if(!target) return res.status(404).json({error:"Staff account not found."});
- if(target.role==="owner" && active===0) return res.status(403).json({error:"Owner accounts cannot be disabled from the staff screen."});
- db.prepare("UPDATE users SET active=? WHERE id=?").run(active,id);
- audit(req.session.user.id,"change_active","user",id,{active:!!active}); res.json({ok:true});
-});
+
 app.get("/api/reports/summary", requireAuth, requireOwner, (req,res)=>{
   const from=req.query.from||new Date().toISOString().slice(0,10);
   const to=req.query.to||from;
