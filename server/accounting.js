@@ -192,7 +192,7 @@ function registerAccountingRoutes(app, { db, requireAuth, requireOwner, audit })
     if (!validDate(asOf)) return res.status(400).json({ error: "Enter a valid as-of date." });
     const rows = db.prepare(`
       SELECT a.id,a.code,a.name,a.account_type,a.normal_side,
-        COALESCE(SUM(l.debit),0) debits,COALESCE(SUM(l.credit),0) credits
+        COALESCE(SUM(CASE WHEN e.id IS NOT NULL THEN l.debit ELSE 0 END),0) debits,COALESCE(SUM(CASE WHEN e.id IS NOT NULL THEN l.credit ELSE 0 END),0) credits
       FROM accounting_accounts a LEFT JOIN journal_lines l ON l.account_id=a.id
       LEFT JOIN journal_entries e ON e.id=l.journal_entry_id AND e.status='posted' AND e.entry_date<=?
       GROUP BY a.id ORDER BY a.code
@@ -210,7 +210,7 @@ function registerAccountingRoutes(app, { db, requireAuth, requireOwner, audit })
     if (!validDate(from) || !validDate(to) || from > to) return res.status(400).json({ error: "Enter a valid date range." });
     const rows = db.prepare(`
       SELECT a.id,a.code,a.name,a.account_type,
-        COALESCE(SUM(l.debit),0) debits,COALESCE(SUM(l.credit),0) credits
+        COALESCE(SUM(CASE WHEN e.id IS NOT NULL THEN l.debit ELSE 0 END),0) debits,COALESCE(SUM(CASE WHEN e.id IS NOT NULL THEN l.credit ELSE 0 END),0) credits
       FROM accounting_accounts a LEFT JOIN journal_lines l ON l.account_id=a.id
       LEFT JOIN journal_entries e ON e.id=l.journal_entry_id AND e.status='posted' AND e.entry_date BETWEEN ? AND ?
       WHERE a.account_type IN ('income','expense') GROUP BY a.id ORDER BY a.code
@@ -225,7 +225,7 @@ function registerAccountingRoutes(app, { db, requireAuth, requireOwner, audit })
     if (!validDate(asOf)) return res.status(400).json({ error: "Enter a valid as-of date." });
     const rows = db.prepare(`
       SELECT a.id,a.code,a.name,a.account_type,
-        COALESCE(SUM(l.debit),0) debits,COALESCE(SUM(l.credit),0) credits
+        COALESCE(SUM(CASE WHEN e.id IS NOT NULL THEN l.debit ELSE 0 END),0) debits,COALESCE(SUM(CASE WHEN e.id IS NOT NULL THEN l.credit ELSE 0 END),0) credits
       FROM accounting_accounts a LEFT JOIN journal_lines l ON l.account_id=a.id
       LEFT JOIN journal_entries e ON e.id=l.journal_entry_id AND e.status='posted' AND e.entry_date<=?
       WHERE a.account_type IN ('asset','liability','equity') GROUP BY a.id ORDER BY a.code
