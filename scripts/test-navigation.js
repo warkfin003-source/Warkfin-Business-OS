@@ -26,7 +26,7 @@ const expected = {
 };
 
 for (const [label, endpoint] of Object.entries(expected)) {
-  assert(app.includes(`${JSON.stringify(label)}:${JSON.stringify(endpoint)}`), `Navigation loader is missing ${label} -> ${endpoint}`);
+  const key = /^[A-Za-z_$][\\w$]*$/.test(label) ? label : JSON.stringify(label);\n  assert(app.includes(`${key}:${JSON.stringify(endpoint)}`), `Navigation loader is missing ${label} -> ${endpoint}`);
   const route = endpoint.replace(/^\//, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   assert(server.includes(`"/api/${endpoint.replace(/^\//, "")}"`) || server.includes(`'/api/${endpoint.replace(/^\//, "")}'`) || server.includes(`"/api${endpoint}"`) || server.includes(`'/api${endpoint}'`), `Backend route is missing for ${label}: ${endpoint}`);
 }
