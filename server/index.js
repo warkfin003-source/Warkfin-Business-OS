@@ -234,13 +234,16 @@ app.post("/api/suppliers/:id/payments",requireAuth,requireOwner,(req,res)=>{
  const supplier=db.prepare("SELECT id FROM suppliers WHERE id=?").get(supplierId);if(!supplier)return res.status(404).json({error:"Supplier not found."});
  const outstanding=db.prepare("SELECT COALESCE((SELECT SUM(total) FROM purchases WHERE supplier_id=? AND method='credit'),0)-COALESCE((SELECT SUM(amount) FROM supplier_payments WHERE supplier_id=?),0) balance").get(supplierId,supplierId).balance;
  if(amount>outstanding+0.009)return res.status(400).json({error:"Settlement exceeds the supplier's outstanding credit balance."});
- const r=db.prepare("INSERT INTO supplier_payments(supplier_id,amount,method,account_id,reference,notes,paid_by) VALUES(?,?,?,?,?,?,?)").run(supplierId,amount,method,accountId,b.reference||null,b.notes||null,req.session.user.id);
- postOperationalJournal(db,{sourceType:"supplier_payment",sourceId:r.lastInsertRowid,userId:req.session.user.id,memo:"Supplier credit settlement",lines:[
-  {code:"2000",debit:amount,description:"Reduce supplier payable"},
-  {code:cashAccountCode(method,accountId),credit:amount,description:"Supplier settlement"}
- ]});
- audit(req.session.user.id,"settle_supplier_credit","supplier_payment",r.lastInsertRowid,{supplier_id:supplierId,amount,method,account_id:accountId});
- res.status(201).json({id:r.lastInsertRowid,balance:outstanding-amount});
+ const tx=db.transaction(()=>{
+  const r=db.prepare("INSERT INTO supplier_payments(supplier_id,amount,method,account_id,reference,notes,paid_by) VALUES(?,?,?,?,?,?,?)").run(supplierId,amount,method,accountId,b.reference||null,b.notes||null,req.session.user.id);
+  postOperationalJournal(db,{sourceType:"supplier_payment",sourceId:r.lastInsertRowid,userId:req.session.user.id,memo:"Supplier credit settlement",lines:[
+   {code:"2000",debit:amount,description:"Reduce supplier payable"},
+   {code:cashAccountCode(method,accountId),credit:amount,description:"Supplier settlement"}
+  ]});
+  audit(req.session.user.id,"settle_supplier_credit","supplier_payment",r.lastInsertRowid,{supplier_id:supplierId,amount,method,account_id:accountId});
+  return r.lastInsertRowid;
+ });
+ try{res.status(201).json({id:tx(),balance:outstanding-amount});}catch(e){res.status(400).json({error:e.message||"Supplier settlement failed."});}
 });
 app.get("/api/supplier-payments",requireAuth,requireOwner,(req,res)=>res.json(db.prepare("SELECT sp.*,s.name supplier,u.name paid_by_name,a.bank_name,a.account_number FROM supplier_payments sp JOIN suppliers s ON s.id=sp.supplier_id LEFT JOIN users u ON u.id=sp.paid_by LEFT JOIN bank_accounts a ON a.id=sp.account_id ORDER BY sp.id DESC LIMIT 500").all()));
 
@@ -346,7 +349,10 @@ app.post("/api/refunds", requireAuth, requireOwner, (req,res)=>{
  if(!b.payment_id||!Number.isFinite(amount)||amount<=0||!b.reason?.trim()||!["cash","transfer","pos","other"].includes(method))return res.status(400).json({error:"Select a payment, enter a valid refund amount and reason."});
  if(["transfer","pos"].includes(method)&&!accountId)return res.status(400).json({error:"Select the bank account or POS settlement account used for this refund."});
  const payment=db.prepare("SELECT * FROM payments WHERE id=?").get(b.payment_id);if(!payment)return res.status(404).json({error:"Payment not found."});
- const tx=db.transaction(()=>{const refunded=db.prepare("SELECT COALESCE(SUM(amount),0) total FROM payment_refunds WHERE payment_id=?").get(payment.id).total;if(amount>payment.amount-refunded+0.00001)throw new Error("Refund exceeds the remaining refundable amount.");const r=db.prepare("INSERT INTO payment_refunds(payment_id,amount,reason,method,reference,refunded_by,account_id) VALUES(?,?,?,?,?,?,?)").run(payment.id,amount,b.reason.trim(),method,b.reference||null,req.session.user.id,accountId);if(payment.job_id){const paid=db.prepare("SELECT COALESCE(SUM(p.amount),0)-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r JOIN payments p2 ON p2.id=r.payment_id WHERE p2.job_id=?),0) paid FROM payments p WHERE p.job_id=?").get(payment.job_id,payment.job_id).paid;const job=db.prepare("SELECT total FROM jobs WHERE id=?").get(payment.job_id);db.prepare("UPDATE jobs SET payment_status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(paid<=0?"unpaid":paid>=job.total?"paid":"part_paid",payment.job_id);}audit(req.session.user.id,"refund_payment","payment",payment.id,{refund_id:r.lastInsertRowid,amount,reason:b.reason,account_id:accountId});return r.lastInsertRowid;});
+ const tx=db.transaction(()=>{const refunded=db.prepare("SELECT COALESCE(SUM(amount),0) total FROM payment_refunds WHERE payment_id=?").get(payment.id).total;if(amount>payment.amount-refunded+0.00001)throw new Error("Refund exceeds the remaining refundable amount.");const r=db.prepare("INSERT INTO payment_refunds(payment_id,amount,reason,method,reference,refunded_by,account_id) VALUES(?,?,?,?,?,?,?)").run(payment.id,amount,b.reason.trim(),method,b.reference||null,req.session.user.id,accountId);postOperationalJournal(db,{sourceType:"refund",sourceId:r.lastInsertRowid,userId:req.session.user.id,memo:"Customer refund for payment "+payment.id,lines:[
+ {code:"4000",debit:amount,description:"Reverse service revenue for refund"},
+ {code:cashAccountCode(method,accountId),credit:amount,description:"Refund paid"}
+]});if(payment.job_id){const paid=db.prepare("SELECT COALESCE(SUM(p.amount),0)-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r JOIN payments p2 ON p2.id=r.payment_id WHERE p2.job_id=?),0) paid FROM payments p WHERE p.job_id=?").get(payment.job_id,payment.job_id).paid;const job=db.prepare("SELECT total FROM jobs WHERE id=?").get(payment.job_id);db.prepare("UPDATE jobs SET payment_status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(paid<=0?"unpaid":paid>=job.total?"paid":"part_paid",payment.job_id);}audit(req.session.user.id,"refund_payment","payment",payment.id,{refund_id:r.lastInsertRowid,amount,reason:b.reason,account_id:accountId});return r.lastInsertRowid;});
  try{res.status(201).json({id:tx()});}catch(e){res.status(400).json({error:e.message||"Refund failed."});}
 });
 app.get("/api/refunds", requireAuth, requireOwner, (req,res)=>res.json(db.prepare(`SELECT r.*,p.id payment_id,c.name customer,u.name refunded_by_name FROM payment_refunds r JOIN payments p ON p.id=r.payment_id LEFT JOIN customers c ON c.id=p.customer_id LEFT JOIN users u ON u.id=r.refunded_by ORDER BY r.id DESC`).all()));
