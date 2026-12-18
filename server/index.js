@@ -108,7 +108,7 @@ app.get("/api/customers", requireAuth, (req,res)=>res.json(db.prepare("SELECT * 
 app.post("/api/customers", requireAuth, (req,res)=>{
  const b=req.body||{}, name=String(b.name||"").trim(), phone=String(b.phone||"").trim(), email=String(b.email||"").trim();
  if(!name) return res.status(400).json({error:"Customer name is required."});
- if(email && !/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(email)) return res.status(400).json({error:"Enter a valid customer email address."});
+ if(email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({error:"Enter a valid customer email address."});
  const customerNo=String(b.customer_no||"").trim()||null;
  try {
   const r=db.prepare("INSERT INTO customers(name,phone,email,notes,created_by,customer_no,institution,faculty,department,matric_no,programme,level,alternate_phone) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)").run(name,phone,email,String(b.notes||"").trim(),req.session.user.id,customerNo,String(b.institution||"").trim(),String(b.faculty||"").trim(),String(b.department||"").trim(),String(b.matric_no||"").trim(),String(b.programme||"").trim(),String(b.level||"").trim(),String(b.alternate_phone||"").trim());
