@@ -9,7 +9,7 @@ process.env.BOOTSTRAP_OWNER_NAME = "Accounting Test Owner";
 process.env.BOOTSTRAP_OWNER_EMAIL = "accounting-test@warkfin.local";
 process.env.BOOTSTRAP_OWNER_PASSWORD = "Temporary-Test-Password-123!";
 const db = require("../server/db");
-const { installAccountingSchema } = require("../server/accounting");
+const { installAccountingSchema, postOperationalJournal, cashAccountCode, expenseAccountCode } = require("../server/accounting");
 
 try {
   installAccountingSchema(db);
@@ -62,9 +62,27 @@ try {
   assert.equal(assets,55000);
   assert.equal(equity + income - expenses,55000);
 
+  const paymentJournalId = postOperationalJournal(db, {
+    sourceType:"payment",sourceId:501,userId:owner.id,memo:"Automated test customer receipt",
+    entryDate:"2026-12-04",
+    lines:[{code:"1000",debit:2500},{code:"4000",credit:2500}]
+  });
+  const duplicateJournalId = postOperationalJournal(db, {
+    sourceType:"payment",sourceId:501,userId:owner.id,memo:"Duplicate should be ignored",
+    entryDate:"2026-12-04",
+    lines:[{code:"1000",debit:2500},{code:"4000",credit:2500}]
+  });
+  assert.equal(paymentJournalId,duplicateJournalId,"Repeated source posting must reuse the original journal");
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM journal_entries WHERE source_type='payment' AND source_id=501").get().n,1);
+  assert.equal(cashAccountCode("pos",9),"1010");
+  assert.equal(cashAccountCode("transfer",9),"1020");
+  assert.equal(cashAccountCode("cash",null),"1000");
+  assert.equal(expenseAccountCode("Internet and Data"),"5300");
+  assert.equal(expenseAccountCode("Unclassified"),"5900");
+
   installAccountingSchema(db);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM accounting_accounts").get().n,accounts.length,"Chart seeding must be repeatable");
-  console.log("Accounting schema, balanced journal totals, income/expense calculations, balance-sheet equation and repeat installation checks passed.");
+  console.log("Accounting schema, balanced journals, financial calculations, idempotent operational posting, account mapping and repeat installation checks passed.");
 } finally {
   try { db.close(); } catch {}
   try { fs.rmSync(temp,{recursive:true,force:true}); } catch {}
