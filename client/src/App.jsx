@@ -11,12 +11,12 @@ async function api(url,opts={}) {
 }
 const nav=[["Overview",LayoutDashboard],["Jobs & Services",ClipboardList],["Services",Package],["Customers",Users],["Payments",Wallet],["Cash Shifts",Clock3],["Banks & Accounts",BriefcaseBusiness],["Debtors",Users],["Inventory",Package],["Suppliers",Users],["Purchases",BriefcaseBusiness],["Refunds",ArrowDownRight],["Cashbook",ArrowUpRight],["Expenses",Receipt],["Staff",UserRound],["Reports",ChartNoAxesCombined]];
 export default function App(){
-  const [user,setUser]=useState(null),[loading,setLoading]=useState(true),[login,setLogin]=useState({email:"",password:""}),[error,setError]=useState(""),[page,setPage]=useState("Overview"),[menu,setMenu]=useState(false),[data,setData]=useState({}),[toast,setToast]=useState("");
+  const [user,setUser]=useState(null),[loading,setLoading]=useState(true),[login,setLogin]=useState({email:"",password:""}),[error,setError]=useState(""),[page,setPage]=useState("Overview"),[menu,setMenu]=useState(false),[data,setData]=useState({}),[toast,setToast]=useState(""),[pageError,setPageError]=useState(""),[pageLoading,setPageLoading]=useState(false);
   const [modal,setModal]=useState("");
   const [editingService,setEditingService]=useState(null);
   async function load(){
     const paths={Overview:"/dashboard","Jobs & Services":"/jobs",Services:"/services",Customers:"/customers",Payments:"/payments","Cash Shifts":"/shifts","Banks & Accounts":"/bank-accounts",Debtors:"/debts",Inventory:"/inventory",Suppliers:"/suppliers",Purchases:"/purchases",Refunds:"/refunds",Cashbook:"/cashbook",Expenses:"/expenses",Staff:"/staff",Reports:"/reports/daily"};
-    try{const d=await api(paths[page]||"/dashboard");setData(d);}catch(e){setError(e.message);}
+    setPageError("");setPageLoading(true);\n    try{const d=await api(paths[page]||"/dashboard");setData(d);}\n    catch(e){setData({});setPageError(e.message||"Could not load this section.");}\n    finally{setPageLoading(false);}
   }
   useEffect(()=>{api("/auth/me").then(x=>setUser(x.user)).catch(()=>{}).finally(()=>setLoading(false));},[]);
   useEffect(()=>{if(user)load();},[user,page]);
