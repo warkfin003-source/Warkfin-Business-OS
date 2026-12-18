@@ -11,6 +11,6 @@ assert(server.includes("if (!current || !current.active)"), "Missing or deactiva
 assert(server.includes("req.session.destroy(err =>"), "Inactive sessions must be destroyed server-side.");
 assert(server.includes('res.clearCookie("connect.sid", { path: "/" })'), "Inactive sessions must clear the browser cookie.");
 assert(server.includes("req.session.user = safeUser(current)"), "Session role and identity must refresh from the database.");
-assert(server.indexOf("app.use((req,res,next) => {") < server.indexOf('app.get("/api/health"'), "Session validation middleware must run before application routes.");
+assert(server.indexOf('app.use("/api", (req,res,next) => {') < server.indexOf('app.get("/api/health"'), "Session validation middleware must run before application routes.");
 assert(pkg.version === "0.8.2", "Package version must match the 0.8.2 release.");
 console.log("Session security regression checks passed: deactivated sessions are revoked and role changes are refreshed.");
