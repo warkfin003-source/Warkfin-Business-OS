@@ -108,7 +108,7 @@ app.get("/api/customers", requireAuth, (req,res)=>res.json(db.prepare("SELECT * 
 app.post("/api/customers", requireAuth, (req,res)=>{
  const b=req.body||{}, name=String(b.name||"").trim(), phone=String(b.phone||"").trim(), email=String(b.email||"").trim();
  if(!name) return res.status(400).json({error:"Customer name is required."});
- if(email && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return res.status(400).json({error:"Enter a valid customer email address."});
+ if(email && !/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(email)) return res.status(400).json({error:"Enter a valid customer email address."});
  const customerNo=String(b.customer_no||"").trim()||null;
  try {
   const r=db.prepare("INSERT INTO customers(name,phone,email,notes,created_by,customer_no,institution,faculty,department,matric_no,programme,level,alternate_phone) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)").run(name,phone,email,String(b.notes||"").trim(),req.session.user.id,customerNo,String(b.institution||"").trim(),String(b.faculty||"").trim(),String(b.department||"").trim(),String(b.matric_no||"").trim(),String(b.programme||"").trim(),String(b.level||"").trim(),String(b.alternate_phone||"").trim());
@@ -124,7 +124,7 @@ app.post("/api/jobs", requireAuth, (req,res)=>{
  if(!Number.isFinite(qty)||qty<=0||!Number.isFinite(price)||price<0) return res.status(400).json({error:"Enter a valid quantity and non-negative unit price."});
  if(b.customer_id&&!db.prepare("SELECT id FROM customers WHERE id=?").get(Number(b.customer_id))) return res.status(400).json({error:"Selected customer does not exist."});
  const total=qty*price, jobDate=String(b.job_date||new Date().toISOString().slice(0,10));
- if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(jobDate)) return res.status(400).json({error:"Enter a valid job date."});
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(jobDate)) return res.status(400).json({error:"Enter a valid job date."});
  const next=db.prepare("SELECT COALESCE(MAX(id),0)+1 n FROM jobs").get().n, jobNo="WIC-"+jobDate.slice(0,4)+"-"+String(next).padStart(5,"0");
  const assigned=(req.session.user.role==="owner" && b.assigned_to) ? Number(b.assigned_to) : req.session.user.id;
  const r=db.prepare("INSERT INTO jobs(job_no,customer_id,service_id,description,quantity,unit_price,total,assigned_to,created_by,due_at,job_date) VALUES(?,?,?,?,?,?,?,?,?,?,?)").run(jobNo,b.customer_id||null,b.service_id||null,b.description.trim(),qty,price,total,assigned,req.session.user.id,b.due_at||null,jobDate);
