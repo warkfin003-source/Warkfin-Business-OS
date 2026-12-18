@@ -11,12 +11,21 @@ async function api(url,opts={}) {
 }
 const nav=[["Overview",LayoutDashboard],["Jobs & Services",ClipboardList],["Services",Package],["Customers",Users],["Payments",Wallet],["Cash Shifts",Clock3],["Banks & Accounts",BriefcaseBusiness],["Debtors",Users],["Inventory",Package],["Suppliers",Users],["Purchases",BriefcaseBusiness],["Refunds",ArrowDownRight],["Cashbook",ArrowUpRight],["Expenses",Receipt],["Staff",UserRound],["Reports",ChartNoAxesCombined]];
 export default function App(){
-  const [user,setUser]=useState(null),[loading,setLoading]=useState(true),[login,setLogin]=useState({email:"",password:""}),[error,setError]=useState(""),[page,setPage]=useState("Overview"),[menu,setMenu]=useState(false),[data,setData]=useState({}),[toast,setToast]=useState("");
+  const [user,setUser]=useState(null),[loading,setLoading]=useState(true),[login,setLogin]=useState({email:"",password:""}),[error,setError]=useState(""),[page,setPage]=useState("Overview"),[menu,setMenu]=useState(false),[data,setData]=useState({}),[toast,setToast]=useState(""),[pageError,setPageError]=useState(""),[pageLoading,setPageLoading]=useState(false);
   const [modal,setModal]=useState("");
   const [editingService,setEditingService]=useState(null);
   async function load(){
     const paths={Overview:"/dashboard","Jobs & Services":"/jobs",Services:"/services",Customers:"/customers",Payments:"/payments","Cash Shifts":"/shifts","Banks & Accounts":"/bank-accounts",Debtors:"/debts",Inventory:"/inventory",Suppliers:"/suppliers",Purchases:"/purchases",Refunds:"/refunds",Cashbook:"/cashbook",Expenses:"/expenses",Staff:"/staff",Reports:"/reports/daily"};
-    try{const d=await api(paths[page]||"/dashboard");setData(d);}catch(e){setError(e.message);}
+    setPageError("");setPageLoading(true);
+    try {
+      const d=await api(paths[page]||"/dashboard");
+      setData(d);
+    } catch(e) {
+      setData({});
+      setPageError(e.message||"Could not load this section.");
+    } finally {
+      setPageLoading(false);
+    }
   }
   useEffect(()=>{api("/auth/me").then(x=>setUser(x.user)).catch(()=>{}).finally(()=>setLoading(false));},[]);
   useEffect(()=>{if(user)load();},[user,page]);
@@ -32,6 +41,8 @@ export default function App(){
     <aside className={`sidebar ${menu?"open":""}`}><div className="brand"><div className="brand-mark small">W</div><div><b>WARKFIN</b><small>BUSINESS OS</small></div><button className="icon-btn close-menu" onClick={()=>setMenu(false)}><X size={18}/></button></div><div className="workspace"><span className="pulse"/> ICT CENTER <ChevronDown size={14}/></div><div className="nav-label">WORKSPACE</div>{nav.filter(n=>isOwner||!["Expenses","Staff","Reports","Inventory","Suppliers","Purchases","Refunds","Cashbook","Banks & Accounts","Debtors"].includes(n[0])).map(([n,Icon])=><button key={n} className={`nav-item ${page===n?"active":""}`} onClick={()=>{setPage(n);setMenu(false)}}><Icon size={18}/><span>{n}</span>{n==="Jobs & Services"&&<b className="nav-count">{data.today?.pending||""}</b>}</button>)}<div className="sidebar-bottom"><div className="help-card"><ShieldCheck size={18}/><b>Secure workspace</b><small>Activity is linked to your account.</small></div><div className="user-mini"><div className="avatar">{user.name.slice(0,1).toUpperCase()}</div><div className="user-meta"><b>{user.name}</b><small>{isOwner?"Owner / Administrator":"Staff member"}</small></div><button className="icon-btn" title="Sign out" onClick={signOut}><LogOut size={17}/></button></div></div></aside>
     <main className="main"><header className="topbar"><button className="icon-btn mobile-menu" onClick={()=>setMenu(true)}><Menu/></button><div><div className="crumb">Warkfin ICT Center <span>/</span> {page}</div><div className="page-heading">{page==="Overview"?"Business overview":page}</div></div><div className="top-actions"><span className="live-dot">● <small>LOCAL SYSTEM</small></span><button className="icon-btn" title="Change password" onClick={()=>setModal("password")}><Settings size={18}/></button><div className="avatar">{user.name.slice(0,1).toUpperCase()}</div></div></header>
       <section className="content">
+        {pageError&&<div className="error" role="alert">{pageError} <button className="small-action" onClick={load}>Retry</button></div>}
+        {pageLoading&&<div className="notice" role="status">Loading {page}…</div>}
         {page==="Overview"&&<><div className="welcome"><div><div className="eyebrow">YOUR BUSINESS AT A GLANCE</div><h2>Good day, {user.name.split(" ")[0]}.</h2><p>Here is what is happening at Warkfin ICT Center today.</p></div><button className="primary" onClick={()=>setModal("job")}><Plus size={17}/> New customer job</button></div>
           <div className="stats"><Stat label="Payments received today" value={money(data.today?.sales)} icon={Wallet} tone="green" note="Recorded payments"/><Stat label="Expenses today" value={money(data.today?.expenses)} icon={ArrowDownRight} tone="orange" note="Owner-recorded expenses"/><Stat label="Operating difference" value={money(data.today?.net)} icon={Activity} tone="blue" note="Receipts less expenses"/><Stat label="Jobs received today" value={data.today?.jobs||0} icon={ClipboardList} tone="purple" note={`${data.today?.pending||0} open jobs`}/></div>
           <div className="grid-two"><section className="panel"><div className="panel-head"><div><h3>Recent customer jobs</h3><p>Latest work recorded in the system</p></div><button className="text-btn" onClick={()=>setPage("Jobs & Services")}>View all →</button></div><JobTable rows={data.recent||[]} onStatusChange={updateJobStatus}/></section><section className="panel"><div className="panel-head"><div><h3>Quick actions</h3><p>Keep daily operations moving</p></div></div><div className="quick-grid"><Quick icon={ClipboardList} title="Create job" sub="Record a service request" onClick={()=>setModal("job")}/><Quick icon={Users} title="Add customer" sub="Save customer details" onClick={()=>setModal("customer")}/><Quick icon={Wallet} title="Record payment" sub="Capture money received" onClick={()=>setModal("payment")}/>{isOwner&&<Quick icon={Receipt} title="Add expense" sub="Record business spending" onClick={()=>setModal("expense")}/>}</div><div className="notice"><ShieldCheck size={17}/><span>Use your own login for every transaction. This keeps staff activity traceable.</span></div></section></div>
