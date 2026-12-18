@@ -1,4 +1,4 @@
-# Warkfin Business OS — v0.8.1 usability and local-time hotfix
+# Warkfin Business OS — v0.8.2 session-revocation security hotfix
 
 A local-first operations application for **Warkfin ICT Center**.
 
@@ -8,6 +8,16 @@ A local-first operations application for **Warkfin ICT Center**.
 - Location: Malabor, Behind Hall 6 (Female Hostel), UNICAL
 - WhatsApp / Call: 08166017588
 - Public sign-off: Rt. Hon. Warkfin Emmanuel
+
+## v0.8.2 session-revocation security hotfix
+
+- Every request made with an existing login session now re-checks the user's current database account status.
+- When an owner deactivates a staff account, that user's existing session is destroyed on the next request and the browser cookie is cleared.
+- If a user's role, name or email is changed, the session is refreshed from the current database record; stale owner privileges are not retained.
+- No database migration, credential reset or change to existing business records is required.
+- Regression coverage checks the session guard and its account-disable / role-refresh behaviour.
+
+This is an incremental security improvement, not a substitute for HTTPS, granular permissions, external backup recovery or five-device acceptance.
 
 ## Included in this build
 
