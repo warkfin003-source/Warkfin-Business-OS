@@ -48,3 +48,7 @@ assert(app.includes('["due_at","Expected completion date & time (WAT)","datetime
 assert(app.includes("toWATISOString(payload.due_at)"), "Job due timestamps must be stored as WAT-aware UTC timestamps");
 assert(app.includes("Received: {dateTime(x.created_at)}"), "Job lists must show received timestamps");
 console.log("Logout and West Africa Time regression checks passed.");
+
+assert(server.includes('const todayWAT =') && server.includes('+1 hour'), 'Operational business-day reports must use West Africa Time');
+assert(server.includes('registerAccountingRoutes(app, { db, requireAuth, requireOwner, audit, todayWAT })'), 'Accounting routes must share the WAT date provider');
+console.log('West Africa business-day regression checks passed.');
