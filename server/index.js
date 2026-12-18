@@ -36,7 +36,7 @@ const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHe
 const safeUser = u => ({ id: u.id, name: u.name, email: u.email, role: u.role, active: !!u.active });
 // Re-check account status and role on every request. This immediately revokes
 // sessions after an owner disables an account and prevents stale role privileges.
-app.use((req,res,next) => {
+app.use("/api", (req,res,next) => {
   const sessionUser = req.session?.user;
   if (!sessionUser) return next();
   const current = db.prepare("SELECT id,name,email,role,active FROM users WHERE id=?").get(sessionUser.id);
