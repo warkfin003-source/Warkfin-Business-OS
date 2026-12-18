@@ -4,7 +4,7 @@ const path = require("node:path");
 
 const root = path.resolve(__dirname, "..");
 const app = fs.readFileSync(path.join(root, "client/src/App.jsx"), "utf8");
-const server = fs.readFileSync(path.join(root, "server/index.js"), "utf8");
+const server = fs.readFileSync(path.join(root, "server/index.js"), "utf8") + fs.readFileSync(path.join(root, "server/accounting.js"), "utf8");
 
 const expected = {
   Overview: "/dashboard",
