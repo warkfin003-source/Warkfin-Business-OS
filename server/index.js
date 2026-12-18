@@ -57,7 +57,7 @@ app.post("/api/auth/login", loginLimiter, (req,res) => {
 app.post("/api/auth/logout", requireAuth, (req,res) => {
   const id=req.session.user.id;
   audit(id,"logout","session",null,{});
-  req.session.destroy(()=>res.json({ok:true}));
+  req.session.destroy(err=>{if(err)return res.status(500).json({error:"Could not end your session. Please try again."});res.clearCookie("connect.sid",{path:"/"});res.json({ok:true});});
 });
 app.get("/api/auth/me", requireAuth, (req,res)=>res.json({user:req.session.user}));
 app.post("/api/auth/change-password", requireAuth, (req,res)=>{
@@ -78,7 +78,7 @@ app.get("/api/dashboard", requireAuth, (req,res) => {
   const jobs = db.prepare("SELECT COUNT(*) n FROM jobs WHERE date(created_at,'+1 hour')=?").get(today).n;
   const pending = db.prepare("SELECT COUNT(*) n FROM jobs WHERE status IN ('received','in_progress','ready')").get().n;
   const staff = db.prepare("SELECT COUNT(*) n FROM users WHERE role='staff' AND active=1").get().n;
-  const recent = db.prepare(`SELECT j.id,j.job_no,j.description,j.total,j.status,j.payment_status,j.created_at,
+  const recent = db.prepare(`SELECT j.id,j.job_no,j.description,j.total,j.status,j.payment_status,j.created_at,j.due_at,
     c.name customer,u.name staff FROM jobs j LEFT JOIN customers c ON c.id=j.customer_id
     LEFT JOIN users u ON u.id=j.assigned_to ORDER BY j.id DESC LIMIT 8`).all();
   res.json({today:{sales,expenses,net:sales-expenses,jobs,pending,staff},recent});
