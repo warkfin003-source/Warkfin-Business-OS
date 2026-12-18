@@ -17,7 +17,15 @@ export default function App(){
   async function load(){
     const paths={Overview:"/dashboard","Jobs & Services":"/jobs",Services:"/services",Customers:"/customers",Payments:"/payments","Cash Shifts":"/shifts","Banks & Accounts":"/bank-accounts",Debtors:"/debts",Inventory:"/inventory",Suppliers:"/suppliers",Purchases:"/purchases",Refunds:"/refunds",Cashbook:"/cashbook",Expenses:"/expenses",Staff:"/staff",Reports:"/reports/daily"};
     setPageError("");setPageLoading(true);
-    try{const d=await api(paths[page]||"/dashboard");setData(d);}\n    catch(e){setData({});setPageError(e.message||"Could not load this section.");}\n    finally{setPageLoading(false);}
+    try {
+      const d=await api(paths[page]||"/dashboard");
+      setData(d);
+    } catch(e) {
+      setData({});
+      setPageError(e.message||"Could not load this section.");
+    } finally {
+      setPageLoading(false);
+    }
   }
   useEffect(()=>{api("/auth/me").then(x=>setUser(x.user)).catch(()=>{}).finally(()=>setLoading(false));},[]);
   useEffect(()=>{if(user)load();},[user,page]);
