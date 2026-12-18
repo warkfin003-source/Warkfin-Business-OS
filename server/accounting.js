@@ -60,6 +60,10 @@ function installAccountingSchema(db) {
       CHECK ((debit > 0 AND credit = 0) OR (credit > 0 AND debit = 0))
     );
     CREATE INDEX IF NOT EXISTS idx_journal_entries_date ON journal_entries(entry_date,status);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_journal_entries_source_unique
+      ON journal_entries(source_type,source_id)
+      WHERE source_type IN ('payment','refund','expense','purchase','credit_sale','debt_payment','supplier_payment')
+        AND source_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_journal_lines_account ON journal_lines(account_id,journal_entry_id);
   `);
   const insert = db.prepare("INSERT OR IGNORE INTO accounting_accounts(code,name,account_type,subtype,normal_side,system_account) VALUES(?,?,?,?,?,1)");
@@ -70,6 +74,61 @@ function installAccountingSchema(db) {
 const validDate = value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + "T00:00:00Z"));
 const round2 = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const money = n => round2(n || 0);
+
+// Post one operational transaction exactly once. Call inside the caller's
+// SQLite transaction so the source record and its journal either both commit
+// or both roll back.
+function postOperationalJournal(db, { sourceType, sourceId, memo, userId, lines, entryDate }) {
+  if (!sourceType || !Number.isInteger(Number(sourceId)) || Number(sourceId) <= 0) {
+    throw new Error("A valid accounting source reference is required.");
+  }
+  const existing = db.prepare(
+    "SELECT id,entry_no FROM journal_entries WHERE source_type=? AND source_id=?"
+  ).get(String(sourceType), Number(sourceId));
+  if (existing) return existing.id;
+
+  if (!Array.isArray(lines) || lines.length < 2) throw new Error("Accounting journal requires at least two lines.");
+  const normalized = lines.map(line => {
+    const account = db.prepare("SELECT id,active FROM accounting_accounts WHERE code=?").get(String(line.code));
+    const debit = money(line.debit || 0), credit = money(line.credit || 0);
+    if (!account || !account.active || (debit > 0) === (credit > 0) || !Number.isFinite(debit + credit)) {
+      throw new Error("Operational accounting mapping is invalid for account " + line.code + ".");
+    }
+    return { accountId: account.id, debit, credit, description: String(line.description || "").slice(0,250) || null };
+  });
+  const debits = money(normalized.reduce((sum,line)=>sum+line.debit,0));
+  const credits = money(normalized.reduce((sum,line)=>sum+line.credit,0));
+  if (debits <= 0 || Math.abs(debits-credits) > 0.009) throw new Error("Operational accounting journal is not balanced.");
+
+  const date = entryDate || db.prepare("SELECT date('now') day").get().day;
+  if (!validDate(date)) throw new Error("Operational accounting date is invalid.");
+  const next = db.prepare("SELECT COALESCE(MAX(id),0)+1 n FROM journal_entries").get().n;
+  const entryNo = "JE-" + String(next).padStart(7,"0");
+  const result = db.prepare(
+    "INSERT INTO journal_entries(entry_no,entry_date,memo,source_type,source_id,created_by) VALUES(?,?,?,?,?,?)"
+  ).run(entryNo,date,String(memo || sourceType).slice(0,500),String(sourceType),Number(sourceId),userId || null);
+  const add = db.prepare("INSERT INTO journal_lines(journal_entry_id,account_id,description,debit,credit) VALUES(?,?,?,?,?)");
+  for (const line of normalized) add.run(result.lastInsertRowid,line.accountId,line.description,line.debit,line.credit);
+  return result.lastInsertRowid;
+}
+
+function cashAccountCode(method, accountId) {
+  if (method === "pos") return "1010";
+  if (method === "transfer" || (method === "other" && accountId)) return "1020";
+  return "1000";
+}
+
+function expenseAccountCode(category) {
+  const value = String(category || "").toLowerCase();
+  if (/rent|lease/.test(value)) return "5100";
+  if (/electric|power|water|utility/.test(value)) return "5200";
+  if (/internet|data|airtime|wifi/.test(value)) return "5300";
+  if (/staff|salary|wage|labour/.test(value)) return "5400";
+  if (/repair|maintenance/.test(value)) return "5500";
+  if (/transport|delivery|logistic|fuel/.test(value)) return "5600";
+  if (/office|stationery|suppl/.test(value)) return "5700";
+  return "5900";
+}
 
 function registerAccountingRoutes(app, { db, requireAuth, requireOwner, audit }) {
   installAccountingSchema(db);
@@ -273,4 +332,4 @@ function registerAccountingRoutes(app, { db, requireAuth, requireOwner, audit })
   });
 }
 
-module.exports = { installAccountingSchema, registerAccountingRoutes };
+module.exports = { installAccountingSchema, registerAccountingRoutes, postOperationalJournal, cashAccountCode, expenseAccountCode };
