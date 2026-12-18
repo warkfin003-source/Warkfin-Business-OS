@@ -22,7 +22,8 @@ const expected = {
   Cashbook: "/cashbook",
   Expenses: "/expenses",
   Staff: "/staff",
-  Reports: "/reports/daily"
+  Reports: "/reports/daily",
+  Accounting: "/accounting/summary"
 };
 
 for (const [label, endpoint] of Object.entries(expected)) {
