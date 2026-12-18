@@ -194,6 +194,10 @@ const ensureCustomerColumn=(table,column,definition)=>{
  const cols=db.prepare(`PRAGMA table_info(${table})`).all().map(x=>x.name);
  if(!cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
 };
+function ensureColumn(table,column,definition){
+ const cols=db.prepare(`PRAGMA table_info(${table})`).all().map(x=>x.name);
+ if(!cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+}
 ensureColumn("payments","account_id","INTEGER REFERENCES bank_accounts(id)");
 ensureColumn("payments","terminal_provider","TEXT");
 ensureColumn("payments","terminal_id","TEXT");
@@ -203,10 +207,6 @@ ensureColumn("purchases","account_id","INTEGER REFERENCES bank_accounts(id)");
 ensureColumn("payment_refunds","account_id","INTEGER REFERENCES bank_accounts(id)");
 
 /* Additive customer and job detail migration. Existing rows remain valid. */
-const ensureColumn=(table,column,definition)=>{
- const cols=db.prepare(`PRAGMA table_info(${table})`).all().map(x=>x.name);
- if(!cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
-};
 for (const [table,column,definition] of [
  ["customers","customer_no","TEXT"],["customers","institution","TEXT"],["customers","faculty","TEXT"],
  ["customers","department","TEXT"],["customers","matric_no","TEXT"],["customers","programme","TEXT"],
