@@ -1,4 +1,4 @@
-# Warkfin Business OS — v0.5.0 operations controls
+# Warkfin Business OS — v0.5.1 operations controls
 
 A local-first operations application for **Warkfin ICT Center**.
 
@@ -115,3 +115,8 @@ This allows TCP 3001 only from the local subnet on Windows Private network profi
 ## Data protection
 
 Do not store customer passwords, BVN, NIN values, passport scans or other sensitive identity documents in this starter. Use one login per staff member. Protect the host laptop and external backups. Never upload `.env`, `data/` or customer records to a public repository.
+
+
+## Version 0.5.1 verification
+
+The test command runs finance regression checks and workspace navigation regression checks. The navigation test verifies that all 16 workspace sections have a matching client data endpoint and backend route, and that the workspace loading/error/retry feedback remains present. This is a route-wiring regression check; it does not replace browser-based acceptance testing on the host and staff devices.
