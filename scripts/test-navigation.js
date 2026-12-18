@@ -41,3 +41,14 @@ assert(app.includes("function Table({headers,rows}){headers=asList(headers);rows
 assert(app.includes("function JobTable({rows,full=false,onStatusChange}){rows=asList(rows);"), "Job table must guard malformed list payloads");
 assert(app.includes('api("/services").then(v=>setServices(asList(v)))'), "Modal service options must normalize API lists");
 console.log("Defensive list-rendering regression checks passed.");
+
+assert(app.includes("Log out") && app.includes("async function signOut()"), "Visible logout action and logout handler are required");
+assert(app.includes('timeZone:"Africa/Lagos"'), "Operational timestamps must be formatted in West Africa Time");
+assert(app.includes('["due_at","Expected completion date & time (WAT)","datetime-local"]'), "Jobs must capture an expected completion time");
+assert(app.includes("toWATISOString(payload.due_at)"), "Job due timestamps must be stored as WAT-aware UTC timestamps");
+assert(app.includes("Received: {dateTime(x.created_at)}"), "Job lists must show received timestamps");
+console.log("Logout and West Africa Time regression checks passed.");
+
+assert(server.includes('const todayWAT =') && server.includes('+1 hour'), 'Operational business-day reports must use West Africa Time');
+assert(server.includes('registerAccountingRoutes(app, { db, requireAuth, requireOwner, audit, todayWAT })'), 'Accounting routes must share the WAT date provider');
+console.log('West Africa business-day regression checks passed.');

@@ -1,4 +1,4 @@
-# Warkfin Business OS — v0.8.0 accounting foundation
+# Warkfin Business OS — v0.8.1 usability and local-time hotfix
 
 A local-first operations application for **Warkfin ICT Center**.
 
@@ -39,6 +39,13 @@ A local-first operations application for **Warkfin ICT Center**.
 - Responsive desktop/tablet/mobile layout.
 
 The seeded catalogue includes the existing ICT services plus the services requested for UNICAL, JAMB, NYSC, academic work, professional documents, NIN, WAEC/NECO and other registrations. Prices start at ₦0 and must be set by the owner before use; no prices have been invented.
+
+## v0.8.1 usability and time handling
+
+- A clearly labelled **Log out** action is available in the desktop header and account area; logout errors are surfaced instead of silently leaving the session active.
+- The workspace displays a live West Africa Time (WAT) clock on desktop.
+- Job creation records the expected completion date and time in WAT; job lists show the received timestamp and expected completion timestamp.
+- Operational timestamps are displayed in the Africa/Lagos time zone, regardless of the computer's configured display time zone.
 
 ## Important status
 

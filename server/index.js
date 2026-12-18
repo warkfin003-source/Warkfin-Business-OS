@@ -14,6 +14,7 @@ const app = express();
 const PORT = Number(process.env.PORT || 3001);
 const HOST = process.env.HOST || "0.0.0.0";
 const isProd = process.env.NODE_ENV === "production";
+const todayWAT = () => { const p = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date()); return p.find(x => x.type === "year").value + "-" + p.find(x => x.type === "month").value + "-" + p.find(x => x.type === "day").value; };
 
 if (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.includes("REPLACE")) {
   console.error("Set a strong SESSION_SECRET in .env before running.");
@@ -39,7 +40,7 @@ const audit = (userId, action, entity, entityId, details={}) =>
   db.prepare("INSERT INTO audit_logs (user_id,action,entity,entity_id,details) VALUES (?,?,?,?,?)")
     .run(userId, action, entity, entityId || null, JSON.stringify(details));
 
-app.get("/api/health", (req,res) => res.json({ok:true, app:"Warkfin Business OS", version:"0.8.0"}));
+app.get("/api/health", (req,res) => res.json({ok:true, app:"Warkfin Business OS", version:"0.8.1"}));
 
 app.post("/api/auth/login", loginLimiter, (req,res) => {
   const {email,password} = req.body || {};
@@ -56,7 +57,7 @@ app.post("/api/auth/login", loginLimiter, (req,res) => {
 app.post("/api/auth/logout", requireAuth, (req,res) => {
   const id=req.session.user.id;
   audit(id,"logout","session",null,{});
-  req.session.destroy(()=>res.json({ok:true}));
+  req.session.destroy(err=>{if(err)return res.status(500).json({error:"Could not end your session. Please try again."});res.clearCookie("connect.sid",{path:"/"});res.json({ok:true});});
 });
 app.get("/api/auth/me", requireAuth, (req,res)=>res.json({user:req.session.user}));
 app.post("/api/auth/change-password", requireAuth, (req,res)=>{
@@ -71,13 +72,13 @@ app.post("/api/auth/change-password", requireAuth, (req,res)=>{
 });
 
 app.get("/api/dashboard", requireAuth, (req,res) => {
-  const today = new Date().toISOString().slice(0,10);
-  const sales = db.prepare("SELECT COALESCE((SELECT SUM(amount) FROM payments WHERE date(created_at)=?),0)-COALESCE((SELECT SUM(amount) FROM payment_refunds WHERE date(created_at)=?),0)+COALESCE((SELECT SUM(amount) FROM debt_payments WHERE date(created_at)=?),0) total").get(today,today,today).total;
-  const expenses = db.prepare("SELECT COALESCE(SUM(amount),0) total FROM expenses WHERE date(created_at)=?").get(today).total;
-  const jobs = db.prepare("SELECT COUNT(*) n FROM jobs WHERE date(created_at)=?").get(today).n;
+  const today = todayWAT();
+  const sales = db.prepare("SELECT COALESCE((SELECT SUM(amount) FROM payments WHERE date(created_at,'+1 hour')=?),0)-COALESCE((SELECT SUM(amount) FROM payment_refunds WHERE date(created_at,'+1 hour')=?),0)+COALESCE((SELECT SUM(amount) FROM debt_payments WHERE date(created_at,'+1 hour')=?),0) total").get(today,today,today).total;
+  const expenses = db.prepare("SELECT COALESCE(SUM(amount),0) total FROM expenses WHERE date(created_at,'+1 hour')=?").get(today).total;
+  const jobs = db.prepare("SELECT COUNT(*) n FROM jobs WHERE date(created_at,'+1 hour')=?").get(today).n;
   const pending = db.prepare("SELECT COUNT(*) n FROM jobs WHERE status IN ('received','in_progress','ready')").get().n;
   const staff = db.prepare("SELECT COUNT(*) n FROM users WHERE role='staff' AND active=1").get().n;
-  const recent = db.prepare(`SELECT j.id,j.job_no,j.description,j.total,j.status,j.payment_status,j.created_at,
+  const recent = db.prepare(`SELECT j.id,j.job_no,j.description,j.total,j.status,j.payment_status,j.created_at,j.due_at,
     c.name customer,u.name staff FROM jobs j LEFT JOIN customers c ON c.id=j.customer_id
     LEFT JOIN users u ON u.id=j.assigned_to ORDER BY j.id DESC LIMIT 8`).all();
   res.json({today:{sales,expenses,net:sales-expenses,jobs,pending,staff},recent});
@@ -117,14 +118,14 @@ app.post("/api/customers", requireAuth, (req,res)=>{
  } catch(e) { res.status(409).json({error:"Customer reference number already exists or customer could not be saved."}); }
 });
 app.get("/api/jobs", requireAuth, (req,res)=>{
- const rows=db.prepare("SELECT j.*,c.name customer,c.phone phone,c.email customer_email,c.customer_no,c.matric_no,c.faculty,c.department,c.institution,s.name service,u.name assigned_staff FROM jobs j LEFT JOIN customers c ON c.id=j.customer_id LEFT JOIN services s ON s.id=j.service_id LEFT JOIN users u ON u.id=j.assigned_to ORDER BY COALESCE(j.job_date,date(j.created_at)) DESC,j.id DESC LIMIT 1000").all(); res.json(rows);
+ const rows=db.prepare("SELECT j.*,c.name customer,c.phone phone,c.email customer_email,c.customer_no,c.matric_no,c.faculty,c.department,c.institution,s.name service,u.name assigned_staff FROM jobs j LEFT JOIN customers c ON c.id=j.customer_id LEFT JOIN services s ON s.id=j.service_id LEFT JOIN users u ON u.id=j.assigned_to ORDER BY COALESCE(j.job_date,date(j.created_at,'+1 hour')) DESC,j.id DESC LIMIT 1000").all(); res.json(rows);
 });
 app.post("/api/jobs", requireAuth, (req,res)=>{
  const b=req.body||{}; if(!b.description?.trim()) return res.status(400).json({error:"Describe the customer job."});
  const qty=Number(b.quantity??1), price=Number(b.unit_price??0);
  if(!Number.isFinite(qty)||qty<=0||!Number.isFinite(price)||price<0) return res.status(400).json({error:"Enter a valid quantity and non-negative unit price."});
  if(b.customer_id&&!db.prepare("SELECT id FROM customers WHERE id=?").get(Number(b.customer_id))) return res.status(400).json({error:"Selected customer does not exist."});
- const total=qty*price, jobDate=String(b.job_date||new Date().toISOString().slice(0,10));
+ const total=qty*price, jobDate=String(b.job_date||todayWAT());
  if(!/^\d{4}-\d{2}-\d{2}$/.test(jobDate)) return res.status(400).json({error:"Enter a valid job date."});
  const next=db.prepare("SELECT COALESCE(MAX(id),0)+1 n FROM jobs").get().n, jobNo="WIC-"+jobDate.slice(0,4)+"-"+String(next).padStart(5,"0");
  const assigned=(req.session.user.role==="owner" && b.assigned_to) ? Number(b.assigned_to) : req.session.user.id;
@@ -336,11 +337,11 @@ app.post("/api/debts/:id/payments",requireAuth,requireOwner,(req,res)=>{
 });
 
 app.get("/api/cashbook", requireAuth, requireOwner, (req,res)=>{
- const from=req.query.from||new Date().toISOString().slice(0,10), to=req.query.to||from;
- const rows=db.prepare(`SELECT 'Payment' kind, p.created_at date, p.amount amount, p.method method, COALESCE(c.name,'Walk-in') || CASE WHEN a.bank_name IS NOT NULL THEN ' · '||a.bank_name||' '||a.account_number WHEN p.terminal_provider IS NOT NULL THEN ' · '||p.terminal_provider||' '||COALESCE(p.terminal_id,'') ELSE '' END description, p.id ref_id FROM payments p LEFT JOIN customers c ON c.id=p.customer_id LEFT JOIN bank_accounts a ON a.id=p.account_id WHERE date(p.created_at) BETWEEN ? AND ?
- UNION ALL SELECT 'Expense',e.created_at,-e.amount,e.method,e.description,e.id FROM expenses e WHERE date(e.created_at) BETWEEN ? AND ?
- UNION ALL SELECT 'Purchase',x.created_at,-x.total,x.method,COALESCE(pr.name,'Stock purchase'),x.id FROM purchases x LEFT JOIN products pr ON pr.id=x.product_id WHERE date(x.created_at) BETWEEN ? AND ? AND x.method!='credit'
- UNION ALL SELECT 'Refund',r.created_at,-r.amount,r.method,r.reason,r.id FROM payment_refunds r WHERE date(r.created_at) BETWEEN ? AND ? UNION ALL SELECT 'Debt payment',d.created_at,d.amount,d.method,cs.invoice_no,d.id FROM debt_payments d JOIN credit_sales cs ON cs.id=d.credit_sale_id WHERE date(d.created_at) BETWEEN ? AND ? UNION ALL SELECT 'Supplier settlement',sp.created_at,-sp.amount,sp.method,s.name,sp.id FROM supplier_payments sp JOIN suppliers s ON s.id=sp.supplier_id WHERE date(sp.created_at) BETWEEN ? AND ? ORDER BY date DESC`).all(from,to,from,to,from,to,from,to,from,to,from,to);
+ const from=req.query.from||todayWAT(), to=req.query.to||from;
+ const rows=db.prepare(`SELECT 'Payment' kind, p.created_at date, p.amount amount, p.method method, COALESCE(c.name,'Walk-in') || CASE WHEN a.bank_name IS NOT NULL THEN ' · '||a.bank_name||' '||a.account_number WHEN p.terminal_provider IS NOT NULL THEN ' · '||p.terminal_provider||' '||COALESCE(p.terminal_id,'') ELSE '' END description, p.id ref_id FROM payments p LEFT JOIN customers c ON c.id=p.customer_id LEFT JOIN bank_accounts a ON a.id=p.account_id WHERE date(p.created_at,'+1 hour') BETWEEN ? AND ?
+ UNION ALL SELECT 'Expense',e.created_at,-e.amount,e.method,e.description,e.id FROM expenses e WHERE date(e.created_at,'+1 hour') BETWEEN ? AND ?
+ UNION ALL SELECT 'Purchase',x.created_at,-x.total,x.method,COALESCE(pr.name,'Stock purchase'),x.id FROM purchases x LEFT JOIN products pr ON pr.id=x.product_id WHERE date(x.created_at,'+1 hour') BETWEEN ? AND ? AND x.method!='credit'
+ UNION ALL SELECT 'Refund',r.created_at,-r.amount,r.method,r.reason,r.id FROM payment_refunds r WHERE date(r.created_at,'+1 hour') BETWEEN ? AND ? UNION ALL SELECT 'Debt payment',d.created_at,d.amount,d.method,cs.invoice_no,d.id FROM debt_payments d JOIN credit_sales cs ON cs.id=d.credit_sale_id WHERE date(d.created_at,'+1 hour') BETWEEN ? AND ? UNION ALL SELECT 'Supplier settlement',sp.created_at,-sp.amount,sp.method,s.name,sp.id FROM supplier_payments sp JOIN suppliers s ON s.id=sp.supplier_id WHERE date(sp.created_at,'+1 hour') BETWEEN ? AND ? ORDER BY date DESC`).all(from,to,from,to,from,to,from,to,from,to,from,to);
  res.json({from,to,rows,totals:{inflows:rows.filter(x=>x.amount>0).reduce((a,x)=>a+x.amount,0),outflows:-rows.filter(x=>x.amount<0).reduce((a,x)=>a+x.amount,0),net:rows.reduce((a,x)=>a+x.amount,0)}});
 });
 app.get("/api/refundable-payments", requireAuth, requireOwner, (req,res)=>res.json(db.prepare(`SELECT p.id,p.amount,p.created_at,p.method,COALESCE(c.name,'Walk-in') customer,COALESCE(j.job_no,'') job_no,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id),0) refundable FROM payments p LEFT JOIN customers c ON c.id=p.customer_id LEFT JOIN jobs j ON j.id=p.job_id WHERE p.amount>COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id),0) ORDER BY p.id DESC`).all()));
@@ -382,25 +383,25 @@ app.patch("/api/staff/:id/active", requireAuth, requireOwner, (req,res)=>{
 });
 
 app.get("/api/reports/summary", requireAuth, requireOwner, (req,res)=>{
-  const from=req.query.from||new Date().toISOString().slice(0,10);
+  const from=req.query.from||todayWAT();
   const to=req.query.to||from;
-  const income=db.prepare("SELECT COALESCE((SELECT SUM(amount) FROM payments WHERE date(created_at) BETWEEN ? AND ?),0)-COALESCE((SELECT SUM(amount) FROM payment_refunds WHERE date(created_at) BETWEEN ? AND ?),0)+COALESCE((SELECT SUM(amount) FROM debt_payments WHERE date(created_at) BETWEEN ? AND ?),0) total,(SELECT COUNT(*) FROM payments WHERE date(created_at) BETWEEN ? AND ?) count").get(from,to,from,to,from,to,from,to);
-  const expenses=db.prepare("SELECT COALESCE(SUM(amount),0) total,COUNT(*) count FROM expenses WHERE date(created_at) BETWEEN ? AND ?").get(from,to);
-  const jobs=db.prepare("SELECT COUNT(*) count,COALESCE(SUM(total),0) value FROM jobs WHERE date(created_at) BETWEEN ? AND ?").get(from,to);
+  const income=db.prepare("SELECT COALESCE((SELECT SUM(amount) FROM payments WHERE date(created_at,'+1 hour') BETWEEN ? AND ?),0)-COALESCE((SELECT SUM(amount) FROM payment_refunds WHERE date(created_at,'+1 hour') BETWEEN ? AND ?),0)+COALESCE((SELECT SUM(amount) FROM debt_payments WHERE date(created_at,'+1 hour') BETWEEN ? AND ?),0) total,(SELECT COUNT(*) FROM payments WHERE date(created_at,'+1 hour') BETWEEN ? AND ?) count").get(from,to,from,to,from,to,from,to);
+  const expenses=db.prepare("SELECT COALESCE(SUM(amount),0) total,COUNT(*) count FROM expenses WHERE date(created_at,'+1 hour') BETWEEN ? AND ?").get(from,to);
+  const jobs=db.prepare("SELECT COUNT(*) count,COALESCE(SUM(total),0) value FROM jobs WHERE date(created_at,'+1 hour') BETWEEN ? AND ?").get(from,to);
   const outstanding=db.prepare("SELECT COALESCE((SELECT SUM(j.total-COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.job_id=j.id),0)+COALESCE((SELECT SUM(r.amount) FROM payment_refunds r JOIN payments p2 ON p2.id=r.payment_id WHERE p2.job_id=j.id),0)) FROM jobs j WHERE j.status!='cancelled'),0)+COALESCE((SELECT SUM(d.total-COALESCE((SELECT SUM(p.amount) FROM debt_payments p WHERE p.credit_sale_id=d.id),0)) FROM credit_sales d),0) total").get().total;
   res.json({from,to,income,expenses,net:income.total-expenses.total,jobs,outstanding});
 });
 
 app.get("/api/reports/daily", requireAuth, requireOwner, (req,res)=>{
-  const from=req.query.from||new Date().toISOString().slice(0,10);
+  const from=req.query.from||todayWAT();
   const to=req.query.to||from;
-  const payments=db.prepare("SELECT date(created_at) day,method,SUM(amount) amount,COUNT(*) count FROM (SELECT created_at,method,amount FROM payments UNION ALL SELECT created_at,method,amount FROM debt_payments) WHERE date(created_at) BETWEEN ? AND ? GROUP BY day,method ORDER BY day").all(from,to);
-  const costs=db.prepare("SELECT date(created_at) day,category,SUM(amount) amount FROM expenses WHERE date(created_at) BETWEEN ? AND ? GROUP BY day,category ORDER BY day").all(from,to);
-  const jobs=db.prepare("SELECT status,COUNT(*) count,SUM(total) value FROM jobs WHERE date(created_at) BETWEEN ? AND ? GROUP BY status").all(from,to);
+  const payments=db.prepare("SELECT date(created_at,'+1 hour') day,method,SUM(amount) amount,COUNT(*) count FROM (SELECT created_at,method,amount FROM payments UNION ALL SELECT created_at,method,amount FROM debt_payments) WHERE date(created_at,'+1 hour') BETWEEN ? AND ? GROUP BY day,method ORDER BY day").all(from,to);
+  const costs=db.prepare("SELECT date(created_at,'+1 hour') day,category,SUM(amount) amount FROM expenses WHERE date(created_at,'+1 hour') BETWEEN ? AND ? GROUP BY day,category ORDER BY day").all(from,to);
+  const jobs=db.prepare("SELECT status,COUNT(*) count,SUM(total) value FROM jobs WHERE date(created_at,'+1 hour') BETWEEN ? AND ? GROUP BY status").all(from,to);
   res.json({from,to,payments,expenses:costs,jobs});
 });
 
-registerAccountingRoutes(app, { db, requireAuth, requireOwner, audit });
+registerAccountingRoutes(app, { db, requireAuth, requireOwner, audit, todayWAT });
 
 if (isProd) {
   const dist = path.resolve("./dist");
