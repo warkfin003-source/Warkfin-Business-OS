@@ -94,7 +94,7 @@ try {
   assert.equal(expenseAccountCode("Unclassified"),"5900");
 
   installAccountingSchema(db);
-  assert.equal(db.prepare("SELECT COUNT(*) n FROM accounting_accounts").get().n,accounts.length,"Chart seeding must be repeatable");
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM accounting_accounts").get().n,accounts.length+1,"Chart seeding must be repeatable and retain the one bank subledger account.");
   console.log("Accounting schema, balanced journals, financial calculations, idempotent operational posting, account mapping and repeat installation checks passed.");
 } finally {
   try { db.close(); } catch {}
