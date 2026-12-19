@@ -1,4 +1,4 @@
-# Warkfin Business OS — v0.8.3 session-revocation security hotfix
+# Warkfin Business OS — v0.9.0 session-revocation security hotfix
 
 A local-first operations application for **Warkfin ICT Center**.
 
@@ -9,15 +9,17 @@ A local-first operations application for **Warkfin ICT Center**.
 - WhatsApp / Call: 08166017588
 - Public sign-off: Rt. Hon. Warkfin Emmanuel
 
-## v0.8.3 session-revocation security hotfix
+## v0.9.0 coordinated launch-readiness release
 
 - Every request made with an existing login session now re-checks the user's current database account status.
 - When an owner deactivates a staff account, that user's existing session is destroyed on the next request and the browser cookie is cleared.
 - If a user's role, name or email is changed, the session is refreshed from the current database record; stale owner privileges are not retained.
 - No database migration, credential reset or change to existing business records is required.
-- Regression coverage checks the session guard and its account-disable / role-refresh behaviour.
+- Regression coverage checks the session guard, account-disable / role-refresh behaviour, one-time accounting opening balances and Moniepoint API credential introspection.
+- Owner-only Moniepoint status and transaction lookup endpoints; provider results are verified server-side and API keys are never returned to the browser.
+- A controlled opening-balance journal endpoint that accepts only balance-sheet accounts, requires a balanced journal, refuses duplicate cutovers and refuses to post when any journal already exists.
 
-This is an incremental security improvement, not a substitute for HTTPS, granular permissions, external backup recovery or five-device acceptance.
+This is a coordinated launch-readiness release, not a substitute for HTTPS deployment, external backup recovery, verified opening figures, actual Moniepoint sandbox credentials or five-device acceptance.
 
 ## Included in this build
 
