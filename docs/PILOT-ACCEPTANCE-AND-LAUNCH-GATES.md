@@ -1,61 +1,101 @@
-# Warkfin Business OS — Pilot acceptance and launch gates
+# Warkfin Business OS — Launch readiness and device acceptance
 
-This checklist separates automated checks from work requiring real business records, staff devices, bank statements or payment-provider credentials.
+This document distinguishes automated evidence from actions that require staff devices, owner-approved source records or payment-provider access. The v0.8.2 live database and `.env` must remain untouched during development and acceptance.
 
-## 1. Automated host check
+## 1. Host acceptance
 
-From the project root in Windows PowerShell 5.1:
-
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\acceptance-check.ps1
-```
-
-The script checks health, prompts securely for the owner login, confirms the session, performs read-only GET checks against all 17 workspace APIs, and logs out. It creates only normal login/logout audit entries; it does not create test business transactions.
-
-For a remote NetBird peer, run the same script on that peer and supply the host's private NetBird URL:
+On the HP host, run the owner acceptance check from the project root:
 
 ```powershell
-.\scripts\acceptance-check.ps1 -BaseUrl "http://100.111.160.110:3001"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\acceptance-check.ps1 -ExpectedRole owner -BaseUrl "http://127.0.0.1:3001"
 ```
 
-Use only authorised NetBird peers. Do not expose TCP 3001 publicly or configure router port forwarding.
+The owner run checks health, owner sign-in, session handling, all 17 workspace GET APIs and logout. It creates login/logout audit entries only; it does not create business transactions.
 
-## 2. Five-device sign-off
+## 2. Staff-device acceptance (no owner password sharing)
 
-Run the host check locally, then on each of the four staff computers. Record device, WAT date/time, staff login identity and result. Manually verify browser layout, customer/job/payment workflows, receipt printing, logout, timestamps and reconnection. API read checks prove reachability, not full browser or workflow acceptance.
+On each staff computer, connect to the authorised NetBird network and first run the network-only check: 
 
-## 3. Data protection and recovery
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\peer-network-check.ps1
+```
 
-- Confirm the daily 10:00 PM task remains Ready and new backup files are produced.
-- Copy a verified backup to an external drive or other controlled location; a backup on the same laptop does not protect against laptop loss or disk failure.
-- Rehearse restore against a separate copied project/database, never against the live database.
-- Keep `.env`, `data/`, customer records and backups out of GitHub and public support messages.
-- The current scheduled task requires the Windows account to be signed in and the laptop awake.
+Then run the role-specific API check:
 
-## 4. Accounting cutover — owner-approved figures required
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\acceptance-check.ps1 -ExpectedRole staff -BaseUrl "http://100.111.160.110:3001"
+```
 
-Do not invent opening balances. Approve a cutover date and reconcile physical cash; each bank account and Moniepoint settlement balance; customer receivables by customer/invoice; supplier payables; inventory quantities and supportable cost; equipment/fixed assets; loans and liabilities; owner capital and retained earnings. Reconcile source records and approve a balanced opening journal. Historical transactions are not automatically backfilled. Bank statements and POS settlements still require reconciliation; current cash/bank movement reporting is not a full indirect-method cash-flow statement.
+Use that staff member's own email and password. The staff run checks health, staff sign-in, session handling, the seven operational GET APIs currently authorised to staff, and logout. Owner-only accounting, staff administration, expenses, inventory and other restricted APIs are intentionally excluded. Never share the owner's credentials with staff.
 
-## 5. Payment provider integration
+Record each device name, staff account, WAT date/time, NetBird status, result counts and any error. This read-only test proves network reachability and API access; it does not prove that a physical browser, printer or complete workflow works.
 
-Moniepoint API/webhook integration is not enabled in this release. The owner must enable ERP integration on the actual terminal, confirm its terminal serial, obtain sandbox credentials/scopes through the official business portal, and test server-side transaction verification, webhook authenticity and duplicate handling before production. Never place API secrets in source code, chat, GitHub, browser code or logs. Until then, record POS manually and reconcile against official terminal settlement reports.
+## 3. Manual staff workflow
 
-## 6. Security and permissions
+Using approved test records and the staff member's own account, verify:
+- Customer registration and lookup.
+- Job creation, assignment, expected completion date/time and status updates.
+- Payment recording using the approved payment method and account mapping.
+- Receipt preview, physical printer output and browser Save as PDF.
+- Shift opening float, closing cash count and variance.
+- Logout and subsequent login.
+- Correct WAT display and reconnect after a temporary network interruption.
 
-- Give each staff member an individual account; never share the owner's login.
-- The current role model is owner/staff, not configurable per-user permissions. Owner-only controls protect accounting, staff administration, expenses and other sensitive workspaces; staff retain access to operational functions allowed by the current role model.
-- Remote access is through private NetBird. The app currently uses HTTP inside that encrypted private overlay and is not hardened for public internet exposure.
-- Do not expose the app publicly. App-level HTTPS, a fuller granular permission matrix, stronger audit review and tested recovery remain security/launch work.
+Use clearly labelled test records and reverse/remove them only through supported application workflows. Do not use real customer or financial data for development testing without owner approval.
 
-## 7. Go-live decision
+## 4. Backup and recovery
 
-- [ ] Host health and owner read-only acceptance check passes.
-- [ ] Four staff devices each pass the remote acceptance check.
-- [ ] Owner confirms each staff account and role.
-- [ ] Browser workflows, receipt printing and WAT timestamps are manually checked.
-- [ ] External backup copy exists and restore rehearsal succeeds on a separate copy.
-- [ ] Accounting cutover figures and opening journal are approved and reconciled.
-- [ ] Moniepoint manual reconciliation procedure is documented; API integration is separately tested before being relied upon.
-- [ ] Owner approves remote-access and security limitations for the pilot.
+- Run `npm.cmd run backup` and confirm the backup is integrity-checked.
+- Keep at least one additional copy outside the HP laptop (external drive or separately controlled storage).
+- Restore only into a separate copied project/database during rehearsal. Never use the live database for a rehearsal.
+- The restore utility now validates required Warkfin tables, checkpoints WAL before creating the safety copy, stages and validates the incoming backup, preserves the pre-restore database and rolls back if installation fails.
+- A full disaster-recovery rehearsal still requires owner/staff confirmation of the external backup location and a separately prepared test environment.
 
-**Current release classification:** operational pilot. This checklist is not a certification, audit opinion, bank reconciliation or evidence of successful tests on devices that have not run them.
+## 5. Security status and required controls
+
+- Individual staff accounts are required; do not share owner credentials.
+- Current permissions are owner/staff roles, not a configurable per-user permission matrix.
+- Remote access is private NetBird only. Do not expose TCP 3001 publicly or configure router port forwarding.
+- The current host serves HTTP over the encrypted private overlay; app-level HTTPS is not yet configured. Do not use this deployment as a public internet service.
+- The session cookie is HTTP-only and SameSite strict; its Secure flag remains false for the current HTTP deployment. A TLS deployment must configure HTTPS and secure cookies together.
+- Content Security Policy is currently disabled in Helmet; enabling a strict policy requires a frontend compatibility audit first.
+- Review staff account activation/deactivation, password changes, login rate limits, session revocation and audit logs before pilot use.
+
+## 6. Accounting cutover — owner-approved source data required
+
+No opening balances or historical journals may be invented. Before relying on formal reports, approve a cutover date and reconcile:
+- Physical cash counted at cutover.
+- Each bank account balance against its statement.
+- Moniepoint unsettled/settled amounts against terminal and bank reports.
+- Customer receivables by customer and invoice.
+- Supplier payables by supplier and purchase.
+- Inventory quantity and supported unit cost by SKU.
+- Equipment/computers/furniture and accumulated depreciation, if applicable.
+- Loans, taxes and other liabilities.
+- Owner capital and retained earnings.
+
+Then prepare and approve balanced opening journals and reconcile subledgers to the general ledger. Historical operational records are not automatically backfilled. Inventory cost-of-goods-sold and job revenue recognition policy require owner/accounting review before official financial statements are used.
+
+## 7. Moniepoint integration prerequisites
+
+The application currently records POS transactions manually; the Moniepoint API is not connected. Before implementation can be tested against the real terminal:
+1. Enable ERP integration in the official Moniepoint business portal and terminal configuration.
+2. Confirm the actual terminal serial number; do not assume the merchant/terminal identifier already supplied is the API serial.
+3. Create sandbox credentials and confirm transaction/webhook scopes.
+4. Configure secrets locally on the HP in environment variables, never in GitHub, source code, chat, browser JavaScript or logs.
+5. Test transaction initiation, server-side status verification, webhook signature/authenticity, idempotency, timeout/retry handling and reconciliation before production activation.
+
+Until then, continue manual POS recording and reconcile it against official terminal settlement reports.
+
+## 8. Go-live sign-off
+
+- [ ] HP host and owner acceptance check pass.
+- [ ] Each of four staff devices passes the staff acceptance check using its own account.
+- [ ] Manual customer, job, payment, receipt, shift and logout workflows pass.
+- [ ] External backup copy exists and a separate-environment restore rehearsal passes.
+- [ ] Security limitations and remote access are reviewed and accepted by the owner.
+- [ ] Accounting cutover figures are sourced, reconciled and approved.
+- [ ] Moniepoint sandbox tests pass before any production API reliance.
+- [ ] Owner approves the pilot go-live decision.
+
+**Release classification:** operational pilot until all relevant gates above have evidence. Passing automated tests is not a financial audit, bank reconciliation, security certification or evidence that untested devices work.

@@ -175,3 +175,12 @@ For NetBird remote access, retain a separate Windows Firewall rule restricted to
 
 **Release status:** v0.6.0 remains an operational pilot, not a completed accounting package. Automated operational journal posting, historical accounting migration and reconciliation, granular staff permissions, bank/POS settlement reconciliation, Moniepoint API/webhook integration, and complete security/remote-access acceptance remain outstanding. Do not treat operational cashbook reports as audited profit or use the application as the sole official accounting record until those controls are completed.
 
+
+
+## Launch readiness materials
+
+- [Pilot acceptance and launch gates](docs/PILOT-ACCEPTANCE-AND-LAUNCH-GATES.md)
+- [Accounting cutover worksheet](docs/ACCOUNTING-CUTOVER-WORKSHEET.md)
+- [Moniepoint integration plan](docs/MONIEPOINT-INTEGRATION-PLAN.md)
+
+For staff device checks, run `scripts/peer-network-check.ps1` followed by `scripts/acceptance-check.ps1 -ExpectedRole staff` against the HP host's private NetBird address. Staff must use their own accounts. The owner acceptance command uses `-ExpectedRole owner`. These checks are read-only except for normal login/logout audit entries.
