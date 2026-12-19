@@ -14,7 +14,13 @@ The owner run checks health, owner sign-in, session handling, all 17 workspace G
 
 ## 2. Staff-device acceptance (no owner password sharing)
 
-On each staff computer, connect to the authorised NetBird network, then run:
+On each staff computer, connect to the authorised NetBird network and first run the network-only check: 
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\peer-network-check.ps1
+```
+
+Then run the role-specific API check:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\acceptance-check.ps1 -ExpectedRole staff -BaseUrl "http://100.111.160.110:3001"
