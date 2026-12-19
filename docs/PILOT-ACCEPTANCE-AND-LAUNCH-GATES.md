@@ -100,3 +100,13 @@ Until then, continue manual POS recording and reconcile it against official term
 - [ ] Owner approves the pilot go-live decision.
 
 **Release classification:** operational pilot until all relevant gates above have evidence. Passing automated tests is not a financial audit, bank reconciliation, security certification or evidence that untested devices work.
+
+
+## v0.9.0 engineering additions
+
+- Owner acceptance now includes opening-balance status, bank reconciliation history and Moniepoint connection status.
+- Staff acceptance checks the operational API set and confirms owner-only accounting, finance, inventory, staff administration and Moniepoint endpoints return HTTP 403.
+- Each registered bank account receives a separate general-ledger subaccount for new bank-transfer postings.
+- Bank statement comparison records do not auto-adjust ledger balances; investigate and approve reconciling items separately.
+- Opening balances are a one-time balanced journal restricted to balance-sheet accounts. The API refuses cutover if journals already exist.
+- Moniepoint introspection and transaction lookup are implemented, but transaction push and webhooks are not enabled until sandbox credentials and the full provider request/webhook contract are validated.
