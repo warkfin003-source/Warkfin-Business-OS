@@ -14,6 +14,8 @@ const app = express();
 const PORT = Number(process.env.PORT || 3001);
 const HOST = process.env.HOST || "0.0.0.0";
 const isProd = process.env.NODE_ENV === "production";
+const secureSessionCookie = process.env.SESSION_COOKIE_SECURE === "true";
+if (process.env.TRUST_PROXY === "true") app.set("trust proxy", 1);
 const todayWAT = () => { const p = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date()); return p.find(x => x.type === "year").value + "-" + p.find(x => x.type === "month").value + "-" + p.find(x => x.type === "day").value; };
 
 if (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.includes("REPLACE")) {
@@ -29,7 +31,7 @@ app.use(session({
   secret: process.env.SESSION_SECRET,
   resave: false,
   saveUninitialized: false,
-  cookie: { httpOnly: true, sameSite: "strict", secure: false, maxAge: 8 * 60 * 60 * 1000 }
+  cookie: { httpOnly: true, sameSite: "strict", secure: secureSessionCookie, maxAge: 8 * 60 * 60 * 1000 }
 }));
 
 const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: "draft-7", legacyHeaders: false });
