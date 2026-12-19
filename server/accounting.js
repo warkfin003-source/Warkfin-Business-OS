@@ -65,6 +65,8 @@ function installAccountingSchema(db) {
       WHERE source_type IN ('payment','refund','expense','purchase','credit_sale','debt_payment','supplier_payment')
         AND source_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_journal_lines_account ON journal_lines(account_id,journal_entry_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_single_opening_balance
+      ON journal_entries(source_type) WHERE source_type='opening_balance';
   `);
   const insert = db.prepare("INSERT OR IGNORE INTO accounting_accounts(code,name,account_type,subtype,normal_side,system_account) VALUES(?,?,?,?,?,1)");
   const seed = db.transaction(rows => rows.forEach(row => insert.run(...row)));
@@ -128,6 +130,45 @@ function expenseAccountCode(category) {
   if (/transport|delivery|logistic|fuel/.test(value)) return "5600";
   if (/office|stationery|suppl/.test(value)) return "5700";
   return "5900";
+}
+
+function createOpeningBalanceJournal(db, { entryDate, memo, lines, userId }) {
+  if (!validDate(entryDate)) throw new Error("Enter a valid opening-balance date.");
+  if (!Array.isArray(lines) || lines.length < 2 || lines.length > 100) {
+    throw new Error("Opening balances require between 2 and 100 account lines.");
+  }
+  const already = db.prepare("SELECT id,entry_no,entry_date FROM journal_entries WHERE source_type='opening_balance' LIMIT 1").get();
+  if (already) throw new Error("An opening-balance journal already exists. It cannot be posted twice.");
+  const prior = db.prepare("SELECT COUNT(*) n FROM journal_entries").get().n;
+  if (prior > 0) throw new Error("Existing journals must be reconciled or migrated before opening balances can be posted. No opening entry was created.");
+  const normalized = lines.map(line => {
+    const code = String(line.account_code || "").trim();
+    const account = db.prepare("SELECT id,account_type,active FROM accounting_accounts WHERE code=?").get(code);
+    const debit = money(line.debit || 0), credit = money(line.credit || 0);
+    if (!account || !account.active || !["asset","liability","equity"].includes(account.account_type)) {
+      throw new Error("Opening balances may use only active balance-sheet accounts. Invalid account: " + code);
+    }
+    if (debit < 0 || credit < 0 || (debit > 0) === (credit > 0) || !Number.isFinite(debit + credit)) {
+      throw new Error("Each opening line must contain one positive debit or one positive credit.");
+    }
+    return { accountId: account.id, debit, credit, description: String(line.description || "").trim().slice(0,250) || null };
+  });
+  const debits = money(normalized.reduce((sum,line)=>sum+line.debit,0));
+  const credits = money(normalized.reduce((sum,line)=>sum+line.credit,0));
+  if (debits <= 0 || Math.abs(debits-credits) > 0.009) {
+    throw new Error("Opening balances are not balanced. Total debits must equal total credits.");
+  }
+  const next = db.prepare("SELECT COALESCE(MAX(id),0)+1 n FROM journal_entries").get().n;
+  const entryNo = "JE-" + String(next).padStart(7,"0");
+  const tx = db.transaction(() => {
+    const entry = db.prepare("INSERT INTO journal_entries(entry_no,entry_date,memo,source_type,source_id,created_by) VALUES(?,?,?,?,?,?)")
+      .run(entryNo, entryDate, String(memo || "Approved opening balances").trim().slice(0,500), "opening_balance", 1, userId || null);
+    const insertLine = db.prepare("INSERT INTO journal_lines(journal_entry_id,account_id,description,debit,credit) VALUES(?,?,?,?,?)");
+    for (const line of normalized) insertLine.run(entry.lastInsertRowid,line.accountId,line.description,line.debit,line.credit);
+    return entry.lastInsertRowid;
+  });
+  const id = tx();
+  return { id, entry_no: entryNo, entry_date: entryDate, total_debits: debits, total_credits: credits };
 }
 
 function registerAccountingRoutes(app, { db, requireAuth, requireOwner, audit, todayWAT = () => { const p = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date()); return p.find(x => x.type === "year").value + "-" + p.find(x => x.type === "month").value + "-" + p.find(x => x.type === "day").value; } }) {
@@ -319,6 +360,27 @@ function registerAccountingRoutes(app, { db, requireAuth, requireOwner, audit, t
     res.json({from,to,rows,net_change_in_cash:net,note:"Cash movement report from posted journals only; opening and closing cash balances require verified opening entries."});
   });
 
+  app.get("/api/accounting/opening-balances", requireAuth, requireOwner, (req,res) => {
+    const entry = db.prepare("SELECT id,entry_no,entry_date,memo,posted_at FROM journal_entries WHERE source_type='opening_balance' LIMIT 1").get();
+    res.json({ configured: !!entry, entry: entry || null });
+  });
+
+  app.post("/api/accounting/opening-balances", requireAuth, requireOwner, (req,res) => {
+    const b = req.body || {};
+    try {
+      const result = createOpeningBalanceJournal(db, {
+        entryDate: b.entry_date,
+        memo: b.memo,
+        lines: b.lines,
+        userId: req.session.user.id
+      });
+      audit?.(req.session.user.id,"post","opening_balance",result.id,{entry_no:result.entry_no,entry_date:result.entry_date,total_debits:result.total_debits});
+      res.status(201).json(result);
+    } catch(error) {
+      res.status(409).json({error:error.message || "Opening balances could not be posted."});
+    }
+  });
+
   app.get("/api/accounting/summary", requireAuth, requireOwner, (req, res) => {
     const asOf=req.query.as_of||todayWAT();
     if(!validDate(asOf))return res.status(400).json({error:"Enter a valid as-of date."});
@@ -328,8 +390,8 @@ function registerAccountingRoutes(app, { db, requireAuth, requireOwner, audit, t
       WHERE e.status='posted' AND e.entry_date<=?
     `).get(asOf);
     const count=db.prepare("SELECT COUNT(*) n FROM journal_entries WHERE status='posted' AND entry_date<=?").get(asOf).n;
-    res.json({as_of:asOf,journal_count:count,total_debits:money(trial.debits),total_credits:money(trial.credits),balanced:Math.abs(trial.debits-trial.credits)<0.01,opening_balances_configured:count>0});
+    res.json({as_of:asOf,journal_count:count,total_debits:money(trial.debits),total_credits:money(trial.credits),balanced:Math.abs(trial.debits-trial.credits)<0.01,opening_balances_configured:!!db.prepare("SELECT 1 FROM journal_entries WHERE source_type='opening_balance' LIMIT 1").get()});
   });
 }
 
-module.exports = { installAccountingSchema, registerAccountingRoutes, postOperationalJournal, cashAccountCode, expenseAccountCode };
+module.exports = { installAccountingSchema, registerAccountingRoutes, postOperationalJournal, createOpeningBalanceJournal, cashAccountCode, expenseAccountCode };
