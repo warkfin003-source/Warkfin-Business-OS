@@ -1,6 +1,6 @@
 # Warkfin Business OS — Launch readiness and device acceptance
 
-This document distinguishes automated evidence from actions that require staff devices, owner-approved source records or payment-provider access. The v0.8.2 live database and `.env` must remain untouched during development and acceptance.
+This document distinguishes automated evidence from actions that require staff devices, owner-approved source records or payment-provider access. The v0.8.3 application and `.env` must remain untouched during development and acceptance.
 
 ## 1. Host acceptance
 
@@ -57,6 +57,7 @@ Use clearly labelled test records and reverse/remove them only through supported
 - Current permissions are owner/staff roles, not a configurable per-user permission matrix.
 - Remote access is private NetBird only. Do not expose TCP 3001 publicly or configure router port forwarding.
 - The current host serves HTTP over the encrypted private overlay; app-level HTTPS is not yet configured. Do not use this deployment as a public internet service.
+- The server now supports explicit HTTPS cookie configuration: set SESSION_COOKIE_SECURE=true and TRUST_PROXY=true only when a trusted reverse proxy terminates TLS. Do not enable these flags for the current plain-HTTP host.
 - The session cookie is HTTP-only and SameSite strict; its Secure flag remains false for the current HTTP deployment. A TLS deployment must configure HTTPS and secure cookies together.
 - Content Security Policy is currently disabled in Helmet; enabling a strict policy requires a frontend compatibility audit first.
 - Review staff account activation/deactivation, password changes, login rate limits, session revocation and audit logs before pilot use.
