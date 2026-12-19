@@ -119,7 +119,7 @@ The built-in SQLite online backup command can run while the application is open.
 npm.cmd run backup
 ```
 
-Backups are written to `data/backups` by default. Copy backups to an external drive regularly. Keep the original database and backups safe. Restore must be performed only after stopping the server. Run `node scripts/restore.js <backup-file.sqlite>` with the selected backup path; the utility validates the file and preserves the current database before replacing it. Install the daily Windows task by running `powershell -ExecutionPolicy Bypass -File .\\scripts\\install-backup-task.ps1` from the project folder.
+Backups are written to `data/backups` by default. Copy backups to an external drive regularly. Keep the original database and backups safe. Restore must be performed only after stopping the server. Run `node scripts/restore.js <backup-file.sqlite>` with the selected backup path; the utility validates the file and preserves the current database before replacing it. To rehearse a real backup without downtime or touching the live database, run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\recovery-rehearsal.ps1`. Install the daily Windows task by running `powershell -ExecutionPolicy Bypass -File .\\scripts\\install-backup-task.ps1` from the project folder.
 
 ## Version 0.3 modules
 
