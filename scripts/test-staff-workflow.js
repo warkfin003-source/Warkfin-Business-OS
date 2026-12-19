@@ -30,7 +30,10 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
     SESSION_SECRET:"workflow-test-session-secret-not-for-production-2026",
     PORT:String(port),
     HOST:"127.0.0.1",
-    NODE_ENV:"test"
+    NODE_ENV:"test",
+    MONIEPOINT_API_KEY:"",
+    MONIEPOINT_BUSINESS_ID:"",
+    MONIEPOINT_TERMINAL_SERIAL:""
   };
   let output="";
   const child=spawn(process.execPath,[path.join(__dirname,"../server/index.js")],{cwd:path.resolve(__dirname,".."),env,stdio:["ignore","pipe","pipe"]});
@@ -59,6 +62,16 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
     assert(healthy,"Test server did not start: "+output);
 
     await call("POST","/api/auth/login",{email:env.BOOTSTRAP_OWNER_EMAIL,password:env.BOOTSTRAP_OWNER_PASSWORD},200);
+    const bank=await call("POST","/api/bank-accounts",{bank_name:"Test Bank",account_name:"Warkfin Test Account",account_number:"1234567890",opening_balance:10000},201);
+    assert.match(bank.data.ledger_account_code,/^102\\d{4,}$/,"New bank account must receive its own ledger account.");
+    const reconciliation=await call("POST","/api/accounting/bank-reconciliations",{bank_account_id:bank.data.id,statement_date:"2099-12-31",statement_balance:10000,notes:"Automated reconciliation test"},201);
+    assert.equal(reconciliation.data.status,"matched");
+    assert.equal(reconciliation.data.variance,0);
+    await call("POST","/api/accounting/bank-reconciliations",{bank_account_id:bank.data.id,statement_date:"2099-12-31",statement_balance:10000},409);
+    const mono=await call("GET","/api/moniepoint/status",undefined,200);
+    assert.equal(mono.data.configured,false);
+    assert.equal(mono.data.api_connected,false);
+    assert.equal(Object.prototype.hasOwnProperty.call(mono.data,"apiKey"),false);
     await call("POST","/api/staff",{name:"Workflow Staff",email:"workflow-staff@warkfin.local",password:"Staff-Test-Password-123!",role:"staff"},201);
     await call("POST","/api/auth/logout",{},200);
 
