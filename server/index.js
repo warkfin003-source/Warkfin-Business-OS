@@ -9,6 +9,7 @@ const bcrypt = require("bcryptjs");
 const db = require("./db");
 const SQLiteSessionStore = require("./session-store");
 const { registerAccountingRoutes, postOperationalJournal, cashAccountCode, expenseAccountCode } = require("./accounting");
+const { registerMoniepointRoutes } = require("./moniepoint");
 
 const app = express();
 const PORT = Number(process.env.PORT || 3001);
@@ -421,6 +422,7 @@ app.get("/api/reports/daily", requireAuth, requireOwner, (req,res)=>{
 });
 
 registerAccountingRoutes(app, { db, requireAuth, requireOwner, audit, todayWAT });
+registerMoniepointRoutes(app, { requireAuth, requireOwner });
 
 if (isProd) {
   const dist = path.resolve("./dist");
