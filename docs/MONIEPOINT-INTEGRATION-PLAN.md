@@ -2,7 +2,7 @@
 
 ## Current status
 
-Warkfin Business OS v0.8.3 records POS payments manually. It does not initiate terminal payments, query Moniepoint transaction outcomes or consume Moniepoint webhooks. Do not describe the current system as API-integrated.
+Warkfin Business OS v0.9.0 now includes a server-only Moniepoint client, owner-only API-key introspection and owner-only transaction outcome lookup by merchant reference. It does not yet initiate terminal payments or consume webhooks. Do not describe the integration as production-complete.
 
 ## Verified API contract baseline
 
@@ -18,6 +18,16 @@ The official documentation currently describes:
 - Webhook subscription configuration requires a secure HTTPS callback URL. The documented event catalogue includes V1_POS_TRANSACTION.
 
 The exact request/response schema, webhook authentication mechanism and terminal identifiers must be checked against the live official API reference and the business's granted scopes before enabling a production route.
+
+## Implemented in v0.9.0
+
+- Reads credentials only from host environment variables; the API key is never returned to the browser.
+- Calls GET /v1/introspect and validates API_KEY authentication, configured SANDBOX/PRODUCTION environment, optional business ID and granted scopes.
+- Calls GET /v1/transactions/merchants/{merchantReference} only when transaction:read is granted.
+- Owner-only routes: GET /api/moniepoint/status and GET /api/moniepoint/transactions/:merchantReference.
+- Automated tests cover environment mismatch, wrong business, missing scope, encoded merchant references and server-side authorization header handling.
+
+Transaction push and webhook receipt remain deliberately disabled until the complete request/response schema and webhook authentication requirements are verified against the provider contract and the merchant sandbox is configured.
 
 ## Owner prerequisites
 
@@ -53,4 +63,4 @@ The exact request/response schema, webhook authentication mechanism and terminal
 - Network interruption and safe status-reconciliation recovery.
 - Daily settlement report reconciles to recorded POS receipts and bank deposits.
 
-**No API credentials are required to write the adapter and isolated tests, but actual terminal/merchant identifiers, scopes, sandbox credentials and HTTPS webhook configuration are required to validate a live sandbox connection.**
+**A sandbox API key, the authorised business ID, actual terminal serial and granted scopes are still required to validate the connection on the HP host. Transaction initiation and webhook acceptance remain external gates.**

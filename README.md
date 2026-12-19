@@ -1,4 +1,4 @@
-# Warkfin Business OS — v0.8.3 session-revocation security hotfix
+# Warkfin Business OS — v0.9.0 session-revocation security hotfix
 
 A local-first operations application for **Warkfin ICT Center**.
 
@@ -9,15 +9,19 @@ A local-first operations application for **Warkfin ICT Center**.
 - WhatsApp / Call: 08166017588
 - Public sign-off: Rt. Hon. Warkfin Emmanuel
 
-## v0.8.3 session-revocation security hotfix
+## v0.9.0 coordinated launch-readiness release
 
 - Every request made with an existing login session now re-checks the user's current database account status.
 - When an owner deactivates a staff account, that user's existing session is destroyed on the next request and the browser cookie is cleared.
 - If a user's role, name or email is changed, the session is refreshed from the current database record; stale owner privileges are not retained.
-- No database migration, credential reset or change to existing business records is required.
-- Regression coverage checks the session guard and its account-disable / role-refresh behaviour.
+- No existing customer, job, payment or accounting history is deleted or rewritten. v0.9.0 adds bank-account mapping and reconciliation schema through additive startup migrations.
+- Regression coverage checks the session guard, account-disable / role-refresh behaviour, one-time accounting opening balances and Moniepoint API credential introspection.
+- Owner-only Moniepoint API-key introspection and transaction lookup endpoints; provider results are verified server-side and API keys are never returned to the browser.
+- Individual general-ledger subaccounts mapped to each registered bank account; new transfer entries post to the selected bank ledger.
+- Owner-only bank statement comparison records showing the statement balance, operational book balance and variance for each account.
+- One-time opening-balance journal endpoint restricted to balance-sheet accounts; requires balanced, owner-approved entries and refuses duplicate or late cutover posting after journals already exist.
 
-This is an incremental security improvement, not a substitute for HTTPS, granular permissions, external backup recovery or five-device acceptance.
+This is a coordinated launch-readiness release, not a substitute for HTTPS deployment, external backup recovery, verified opening figures, actual Moniepoint sandbox credentials or five-device acceptance.
 
 ## Included in this build
 
@@ -59,9 +63,9 @@ The seeded catalogue includes the existing ICT services plus the services reques
 
 ## Important status
 
-This is a **development / pilot build, not a fully completed accounting package**. The owner must test every workflow with sample data and verify backups before live business use. **Payment-channel note:** Moniepoint POS transactions are recorded manually with terminal/provider and reference details. This release does not connect to Moniepoint's API, initiate charges, or automatically verify settlements. Bank balances are calculated from transactions recorded in this application; they are not live bank balances and must be reconciled against bank statements and Moniepoint settlement reports.
+This is a **development / pilot build, not a fully completed accounting package**. The owner must test every workflow with sample data and verify backups before live business use. **Payment-channel note:** POS payments can still be recorded manually. v0.9.0 adds an owner-only Moniepoint API-key introspection and transaction-outcome lookup checker when host credentials are configured; it does not yet initiate terminal charges or process provider webhooks. Bank balances are calculated from transactions recorded in this application; they are not live bank balances and must be reconciled against bank statements and Moniepoint settlement reports.
 
-The v0.8.0 release adds the core double-entry ledger, chart of accounts, journals, general ledger and basic financial reports. The operational posting phase adds automatic journals for new customer receipts, expenses, inventory purchases, refunds, credit sales, debt collections and supplier settlements. Historical accounting cutover, full bank/POS reconciliation, payroll, tax handling, granular staff permissions, customer statements and hardened secure remote access remain outstanding. Supplier settlements and cash shifts are operational controls, not a replacement for a double-entry accounting ledger. Stock purchases and refunds remain operational records rather than a complete audited accounting ledger. The operating difference is not audited net profit. Continue testing with sample records and retain official source records until accounting and restore controls have been completed. Do not expose the application directly to the public internet.
+The v0.8.0 release adds the core double-entry ledger, chart of accounts, journals, general ledger and basic financial reports. The operational posting phase adds automatic journals for new customer receipts, expenses, inventory purchases, refunds, credit sales, debt collections and supplier settlements. Historical transaction migration, outstanding-item bank reconciliation and POS settlement reconciliation, Moniepoint transaction initiation/webhooks, inventory cost-of-sales posting, payroll, tax handling, granular staff permissions, customer statements and hardened secure remote access remain outstanding. v0.9.0 adds individual bank subledger accounts for new transfer postings and statement comparison records, but these do not replace a complete reconciliation process. Supplier settlements and cash shifts are operational controls, not a replacement for a double-entry accounting ledger. Stock purchases and refunds remain operational records rather than a complete audited accounting ledger. The operating difference is not audited net profit. Continue testing with sample records and retain official source records until accounting and restore controls have been completed. Do not expose the application directly to the public internet.
 
 Do not use it as the sole official accounting record until the remaining controls and tests have been completed. Do not expose the application directly to the public internet.
 

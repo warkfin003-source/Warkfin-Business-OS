@@ -76,3 +76,11 @@ One row per bank/settlement account: statement/terminal closing balance, outstan
 - [ ] Owner approves the cutover date and final schedules.
 
 **Important:** Existing operational records are not automatically backfilled into the ledger. Posting opening balances and migrating historical transactions are separate controlled activities. Preserve the original operational records and all source evidence.
+
+
+## Application controls available in v0.9.0
+
+- Each registered bank account is assigned its own chart-of-accounts subledger account for new transfer postings.
+- The owner can save a dated statement comparison through `POST /api/accounting/bank-reconciliations`. It records statement balance, recorded operational book balance, variance and matched/review status. It does not create a journal or auto-adjust the ledger.
+- The owner can inspect whether an opening-balance journal exists through `GET /api/accounting/opening-balances` and submit approved lines through `POST /api/accounting/opening-balances`.
+- Opening lines accept only active asset, liability and equity accounts, must balance, and can be posted only once. The endpoint refuses to post if any journal entry already exists. If operational journals have already been created, historical reconciliation/cutover must be completed first; do not bypass this safeguard.

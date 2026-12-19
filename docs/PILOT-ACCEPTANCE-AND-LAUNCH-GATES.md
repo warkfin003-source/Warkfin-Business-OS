@@ -1,6 +1,6 @@
 # Warkfin Business OS — Launch readiness and device acceptance
 
-This document distinguishes automated evidence from actions that require staff devices, owner-approved source records or payment-provider access. The v0.8.3 application and `.env` must remain untouched during development and acceptance.
+This document distinguishes automated evidence from actions that require staff devices, owner-approved source records or payment-provider access. Protect the live HP `.env` and `data/warkfin.sqlite`. Apply new source code only after creating and verifying an online database backup; never replace the live database or configuration with repository files.
 
 ## 1. Host acceptance
 
@@ -10,7 +10,7 @@ On the HP host, run the owner acceptance check from the project root:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\acceptance-check.ps1 -ExpectedRole owner -BaseUrl "http://127.0.0.1:3001"
 ```
 
-The owner run checks health, owner sign-in, session handling, all 17 workspace GET APIs and logout. It creates login/logout audit entries only; it does not create business transactions.
+The owner run checks health, owner sign-in, session handling, all owner-authorised workspace GET APIs, including accounting cutover, bank reconciliation and Moniepoint status and logout. It creates login/logout audit entries only; it does not create business transactions.
 
 ## 2. Staff-device acceptance (no owner password sharing)
 
@@ -26,7 +26,7 @@ Then run the role-specific API check:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\acceptance-check.ps1 -ExpectedRole staff -BaseUrl "http://100.111.160.110:3001"
 ```
 
-Use that staff member's own email and password. The staff run checks health, staff sign-in, session handling, the seven operational GET APIs currently authorised to staff, and logout. Owner-only accounting, staff administration, expenses, inventory and other restricted APIs are intentionally excluded. Never share the owner's credentials with staff.
+Use that staff member's own email and password. The staff run checks health, staff sign-in, session handling, the operational GET APIs currently authorised to staff, and logout. Owner-only accounting, staff administration, expenses, inventory and other restricted APIs are intentionally excluded. Never share the owner's credentials with staff.
 
 Record each device name, staff account, WAT date/time, NetBird status, result counts and any error. This read-only test proves network reachability and API access; it does not prove that a physical browser, printer or complete workflow works.
 
@@ -100,3 +100,13 @@ Until then, continue manual POS recording and reconcile it against official term
 - [ ] Owner approves the pilot go-live decision.
 
 **Release classification:** operational pilot until all relevant gates above have evidence. Passing automated tests is not a financial audit, bank reconciliation, security certification or evidence that untested devices work.
+
+
+## v0.9.0 engineering additions
+
+- Owner acceptance now includes opening-balance status, bank reconciliation history and Moniepoint connection status.
+- Staff acceptance checks the operational API set and confirms owner-only accounting, finance, inventory, staff administration and Moniepoint endpoints return HTTP 403.
+- Each registered bank account receives a separate general-ledger subaccount for new bank-transfer postings.
+- Bank statement comparison records do not auto-adjust ledger balances; investigate and approve reconciling items separately.
+- Opening balances are a one-time balanced journal restricted to balance-sheet accounts. The API refuses cutover if journals already exist.
+- Moniepoint introspection and transaction lookup are implemented, but transaction push and webhooks are not enabled until sandbox credentials and the full provider request/webhook contract are validated.

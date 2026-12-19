@@ -8,7 +8,8 @@ const rateLimit = require("express-rate-limit");
 const bcrypt = require("bcryptjs");
 const db = require("./db");
 const SQLiteSessionStore = require("./session-store");
-const { registerAccountingRoutes, postOperationalJournal, cashAccountCode, expenseAccountCode } = require("./accounting");
+const { registerAccountingRoutes, postOperationalJournal, cashAccountCode, expenseAccountCode, ensureBankAccountLedgerMapping } = require("./accounting");
+const { registerMoniepointRoutes } = require("./moniepoint");
 
 const app = express();
 const PORT = Number(process.env.PORT || 3001);
@@ -59,7 +60,7 @@ const audit = (userId, action, entity, entityId, details={}) =>
   db.prepare("INSERT INTO audit_logs (user_id,action,entity,entity_id,details) VALUES (?,?,?,?,?)")
     .run(userId, action, entity, entityId || null, JSON.stringify(details));
 
-app.get("/api/health", (req,res) => res.json({ok:true, app:"Warkfin Business OS", version:"0.8.3"}));
+app.get("/api/health", (req,res) => res.json({ok:true, app:"Warkfin Business OS", version:"0.9.0"}));
 
 app.post("/api/auth/login", loginLimiter, (req,res) => {
   const {email,password} = req.body || {};
@@ -167,7 +168,7 @@ app.post("/api/payments", requireAuth, (req,res)=>{
       sourceType:"payment", sourceId:r.lastInsertRowid, userId:req.session.user.id,
       memo:"Customer payment" + (job ? " for " + job.job_no : ""),
       lines:[
-        {code:cashAccountCode(method,accountId),debit:value,description:"Customer receipt"},
+        {code:cashAccountCode(method,accountId,db),debit:value,description:"Customer receipt"},
         {code:"4000",credit:value,description:"Service revenue received"}
       ]
     });
@@ -194,7 +195,7 @@ app.post("/api/expenses", requireAuth, requireOwner, (req,res)=>{
   const r=db.prepare("INSERT INTO expenses(description,category,amount,method,reference,recorded_by,account_id) VALUES(?,?,?,?,?,?,?)").run(description.trim(),category.trim(),value,method,reference,req.session.user.id,accountId);
   postOperationalJournal(db,{sourceType:"expense",sourceId:r.lastInsertRowid,userId:req.session.user.id,memo:"Expense: "+description.trim(),lines:[
    {code:expenseAccountCode(category),debit:value,description:category.trim()},
-   {code:cashAccountCode(method,accountId),credit:value,description:"Expense payment"}
+   {code:cashAccountCode(method,accountId,db),credit:value,description:"Expense payment"}
   ]});
   audit(req.session.user.id,"record_expense","expense",r.lastInsertRowid,{amount:value,category,method,account_id:accountId});
   return r.lastInsertRowid;
@@ -241,7 +242,7 @@ app.post("/api/purchases", requireAuth, requireOwner, (req,res)=>{
  const total=qty*cost,next=db.prepare("SELECT COALESCE(MAX(id),0)+1 n FROM purchases").get().n,no="PUR-"+new Date().getFullYear()+"-"+String(next).padStart(5,"0");
  const tx=db.transaction(()=>{const r=db.prepare("INSERT INTO purchases(purchase_no,supplier_id,product_id,quantity,unit_cost,total,method,reference,notes,recorded_by,account_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)").run(no,b.supplier_id||null,product.id,qty,cost,total,method,b.reference||null,b.notes||null,req.session.user.id,accountId);if(total>0)postOperationalJournal(db,{sourceType:"purchase",sourceId:r.lastInsertRowid,userId:req.session.user.id,memo:"Inventory purchase "+no,lines:[
  {code:"1200",debit:total,description:"Inventory purchased"},
- {code:method==="credit"?"2000":cashAccountCode(method,accountId),credit:total,description:method==="credit"?"Supplier payable":"Purchase payment"}
+ {code:method==="credit"?"2000":cashAccountCode(method,accountId,db),credit:total,description:method==="credit"?"Supplier payable":"Purchase payment"}
 ]});db.prepare("INSERT INTO stock_movements(product_id,movement_type,quantity,unit_cost,reference,notes,created_by) VALUES(?,'purchase',?,?,?,?,?)").run(product.id,qty,cost,no,b.notes||null,req.session.user.id);db.prepare("UPDATE products SET cost_price=? WHERE id=?").run(cost,product.id);audit(req.session.user.id,"record_purchase","purchase",r.lastInsertRowid,{purchase_no:no,total,quantity:qty,method,account_id:accountId});return r.lastInsertRowid;});
  res.status(201).json({id:tx(),purchase_no:no,total});
 });
@@ -258,7 +259,7 @@ app.post("/api/suppliers/:id/payments",requireAuth,requireOwner,(req,res)=>{
   const r=db.prepare("INSERT INTO supplier_payments(supplier_id,amount,method,account_id,reference,notes,paid_by) VALUES(?,?,?,?,?,?,?)").run(supplierId,amount,method,accountId,b.reference||null,b.notes||null,req.session.user.id);
   postOperationalJournal(db,{sourceType:"supplier_payment",sourceId:r.lastInsertRowid,userId:req.session.user.id,memo:"Supplier credit settlement",lines:[
    {code:"2000",debit:amount,description:"Reduce supplier payable"},
-   {code:cashAccountCode(method,accountId),credit:amount,description:"Supplier settlement"}
+   {code:cashAccountCode(method,accountId,db),credit:amount,description:"Supplier settlement"}
   ]});
   audit(req.session.user.id,"settle_supplier_credit","supplier_payment",r.lastInsertRowid,{supplier_id:supplierId,amount,method,account_id:accountId});
   return r.lastInsertRowid;
@@ -312,8 +313,15 @@ app.get("/api/bank-accounts",requireAuth,(req,res)=>{
 app.post("/api/bank-accounts",requireAuth,requireOwner,(req,res)=>{
  const b=req.body||{}, opening=Number(b.opening_balance||0);
  if(!b.bank_name?.trim()||!b.account_name?.trim()||! /^\d{10}$/.test(String(b.account_number||""))||!Number.isFinite(opening)) return res.status(400).json({error:"Enter bank name, account name, a 10-digit account number and opening balance."});
- try{const r=db.prepare("INSERT INTO bank_accounts(bank_name,account_name,account_number,account_type,opening_balance) VALUES(?,?,?,?,?)").run(b.bank_name.trim(),b.account_name.trim(),String(b.account_number),b.account_type||"business",opening);audit(req.session.user.id,"create","bank_account",r.lastInsertRowid,{bank_name:b.bank_name});res.status(201).json({id:r.lastInsertRowid});}
- catch(e){res.status(409).json({error:"That bank account is already registered."});}
+ try{
+  const created=db.transaction(()=>{
+   const r=db.prepare("INSERT INTO bank_accounts(bank_name,account_name,account_number,account_type,opening_balance) VALUES(?,?,?,?,?)").run(b.bank_name.trim(),b.account_name.trim(),String(b.account_number),b.account_type||"business",opening);
+   const ledger=ensureBankAccountLedgerMapping(db,r.lastInsertRowid);
+   return {id:r.lastInsertRowid,ledger_account_code:ledger.code};
+  })();
+  audit(req.session.user.id,"create","bank_account",created.id,{bank_name:b.bank_name,ledger_account_code:created.ledger_account_code});
+  res.status(201).json(created);
+ } catch(e){res.status(409).json({error:"That bank account is already registered or its ledger mapping could not be created."});}
 });
 app.patch("/api/bank-accounts/:id/active",requireAuth,requireOwner,(req,res)=>{
  const active=req.body?.active?1:0;const r=db.prepare("UPDATE bank_accounts SET active=? WHERE id=?").run(active,Number(req.params.id));
@@ -348,7 +356,7 @@ app.post("/api/debts/:id/payments",requireAuth,requireOwner,(req,res)=>{
  const tx=db.transaction(()=>{const paid=db.prepare("SELECT COALESCE(SUM(amount),0) n FROM debt_payments WHERE credit_sale_id=?").get(sale.id).n;if(amount>sale.total-paid+0.00001)throw new Error("Payment exceeds the outstanding debt.");
  const r=db.prepare("INSERT INTO debt_payments(credit_sale_id,amount,method,account_id,terminal_provider,terminal_id,reference,received_by) VALUES(?,?,?,?,?,?,?,?)").run(sale.id,amount,method,accountId,(b.terminal_provider||(method==="pos"?"Moniepoint":null)),b.terminal_id||null,b.reference||null,req.session.user.id);
  postOperationalJournal(db,{sourceType:"debt_payment",sourceId:r.lastInsertRowid,userId:req.session.user.id,memo:"Customer debt payment "+sale.invoice_no,lines:[
-  {code:cashAccountCode(method,accountId),debit:amount,description:"Debt payment received"},
+  {code:cashAccountCode(method,accountId,db),debit:amount,description:"Debt payment received"},
   {code:"1100",credit:amount,description:"Reduce customer receivable"}
  ]});
  audit(req.session.user.id,"receive_debt_payment","credit_sale",sale.id,{amount,method});return r.lastInsertRowid;});
@@ -371,7 +379,7 @@ app.post("/api/refunds", requireAuth, requireOwner, (req,res)=>{
  const payment=db.prepare("SELECT * FROM payments WHERE id=?").get(b.payment_id);if(!payment)return res.status(404).json({error:"Payment not found."});
  const tx=db.transaction(()=>{const refunded=db.prepare("SELECT COALESCE(SUM(amount),0) total FROM payment_refunds WHERE payment_id=?").get(payment.id).total;if(amount>payment.amount-refunded+0.00001)throw new Error("Refund exceeds the remaining refundable amount.");const r=db.prepare("INSERT INTO payment_refunds(payment_id,amount,reason,method,reference,refunded_by,account_id) VALUES(?,?,?,?,?,?,?)").run(payment.id,amount,b.reason.trim(),method,b.reference||null,req.session.user.id,accountId);postOperationalJournal(db,{sourceType:"refund",sourceId:r.lastInsertRowid,userId:req.session.user.id,memo:"Customer refund for payment "+payment.id,lines:[
  {code:"4000",debit:amount,description:"Reverse service revenue for refund"},
- {code:cashAccountCode(method,accountId),credit:amount,description:"Refund paid"}
+ {code:cashAccountCode(method,accountId,db),credit:amount,description:"Refund paid"}
 ]});if(payment.job_id){const paid=db.prepare("SELECT COALESCE(SUM(p.amount),0)-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r JOIN payments p2 ON p2.id=r.payment_id WHERE p2.job_id=?),0) paid FROM payments p WHERE p.job_id=?").get(payment.job_id,payment.job_id).paid;const job=db.prepare("SELECT total FROM jobs WHERE id=?").get(payment.job_id);db.prepare("UPDATE jobs SET payment_status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(paid<=0?"unpaid":paid>=job.total?"paid":"part_paid",payment.job_id);}audit(req.session.user.id,"refund_payment","payment",payment.id,{refund_id:r.lastInsertRowid,amount,reason:b.reason,account_id:accountId});return r.lastInsertRowid;});
  try{res.status(201).json({id:tx()});}catch(e){res.status(400).json({error:e.message||"Refund failed."});}
 });
@@ -421,6 +429,7 @@ app.get("/api/reports/daily", requireAuth, requireOwner, (req,res)=>{
 });
 
 registerAccountingRoutes(app, { db, requireAuth, requireOwner, audit, todayWAT });
+registerMoniepointRoutes(app, { requireAuth, requireOwner });
 
 if (isProd) {
   const dist = path.resolve("./dist");
