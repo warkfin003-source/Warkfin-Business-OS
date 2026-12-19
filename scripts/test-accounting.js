@@ -9,7 +9,7 @@ process.env.BOOTSTRAP_OWNER_NAME = "Accounting Test Owner";
 process.env.BOOTSTRAP_OWNER_EMAIL = "accounting-test@warkfin.local";
 process.env.BOOTSTRAP_OWNER_PASSWORD = "Temporary-Test-Password-123!";
 const db = require("../server/db");
-const { installAccountingSchema, postOperationalJournal, cashAccountCode, expenseAccountCode } = require("../server/accounting");
+const { installAccountingSchema, postOperationalJournal, ensureBankAccountLedgerMapping, bankBookBalance, cashAccountCode, expenseAccountCode } = require("../server/accounting");
 
 try {
   installAccountingSchema(db);
@@ -77,6 +77,19 @@ try {
   assert.equal(cashAccountCode("pos",9),"1010");
   assert.equal(cashAccountCode("transfer",9),"1020");
   assert.equal(cashAccountCode("cash",null),"1000");
+
+  const bankId = db.prepare("INSERT INTO bank_accounts(bank_name,account_name,account_number,account_type,opening_balance) VALUES(?,?,?,?,?)")
+    .run("Test Bank","Warkfin Test Account","1234567890","business",10000).lastInsertRowid;
+  const bankLedger = ensureBankAccountLedgerMapping(db,bankId);
+  assert.match(bankLedger.code,/^102\d{4,}$/);
+  assert.equal(cashAccountCode("transfer",bankId,db),bankLedger.code,"Transfer journals must post to the selected bank's own ledger account.");
+  db.prepare("INSERT INTO payments(amount,method,received_by,account_id) VALUES(?,?,?,?)").run(2000,"transfer",owner.id,bankId);
+  db.prepare("INSERT INTO expenses(description,category,amount,method,recorded_by,account_id) VALUES(?,?,?,?,?,?)").run("Test bank expense","utilities",500,"transfer",owner.id,bankId);
+  assert.equal(bankBookBalance(db,bankId,"2026-12-31"),11500,"Bank book balance must include opening funds, deposits and payments out.");
+  const mappedId = bankLedger.id;
+  installAccountingSchema(db);
+  assert.equal(db.prepare("SELECT accounting_account_id FROM bank_accounts WHERE id=?").get(bankId).accounting_account_id,mappedId,"Bank ledger mapping must be stable across repeated installation.");
+
   assert.equal(expenseAccountCode("Internet and Data"),"5300");
   assert.equal(expenseAccountCode("Unclassified"),"5900");
 
