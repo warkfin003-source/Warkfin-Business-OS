@@ -65,6 +65,9 @@ try {
     afterReject.close();
   }
 
+  const recoveryScript = fs.readFileSync(path.join(root, "scripts/recovery-rehearsal.ps1"), "utf8");
+  assert(recoveryScript.includes('$env:DATABASE_FILE = $TempDb'), "Backup rehearsal must restore only into a disposable database.");
+  assert(recoveryScript.includes("$BackupHashBefore") && recoveryScript.includes("$BackupHashAfter"), "Backup rehearsal must confirm the source backup is unchanged.");
   const acceptance = fs.readFileSync(path.join(root, "scripts/acceptance-check.ps1"), "utf8");
   assert(acceptance.includes('[ValidateSet("owner", "staff")]'), "Acceptance script must support owner and staff roles.");
   assert(acceptance.includes('if ($ExpectedRole -eq "owner")'), "Acceptance script must separate owner-only endpoints.");
