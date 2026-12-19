@@ -73,7 +73,7 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
     assert.equal(close.data.expected_cash,6500);
     assert.equal(close.data.variance,0);
 
-    for(const route of ["/api/expenses","/api/inventory","/api/purchases","/api/refunds","/api/staff","/api/reports/daily","/api/accounting/summary","/api/accounting/opening-balances"]){
+    for(const route of ["/api/expenses","/api/inventory","/api/purchases","/api/refunds","/api/staff","/api/reports/daily","/api/accounting/summary","/api/accounting/opening-balances","/api/accounting/bank-reconciliations","/api/moniepoint/status"]){
       await call("GET",route,undefined,403);
     }
     await call("POST","/api/inventory",{name:"Forbidden Staff Product"},403);
