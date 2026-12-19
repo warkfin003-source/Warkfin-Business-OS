@@ -2,7 +2,7 @@
 param(
   [string]$HostAddress = "100.111.160.110",
   [int]$Port = 3001,
-  [string]$ExpectedVersion = "0.8.3"
+  [string]$ExpectedVersion = "0.9.0"
 )
 $ErrorActionPreference = "Continue"
 $Results = New-Object System.Collections.Generic.List[object]

@@ -55,7 +55,7 @@ try {
       "/api/dashboard","/api/services","/api/customers","/api/jobs","/api/payments",
       "/api/shifts","/api/bank-accounts","/api/debts","/api/inventory","/api/suppliers",
       "/api/purchases","/api/refunds","/api/cashbook","/api/expenses","/api/staff",
-      "/api/reports/daily","/api/accounting/summary"
+      "/api/reports/daily","/api/accounting/summary","/api/accounting/opening-balances","/api/accounting/bank-reconciliations","/api/moniepoint/status"
     )
   } else {
     # Only endpoints currently authorised to staff accounts. Owner-only

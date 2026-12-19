@@ -65,12 +65,22 @@ try {
     afterReject.close();
   }
 
+  const recoveryScript = fs.readFileSync(path.join(root, "scripts/recovery-rehearsal.ps1"), "utf8");
+  assert(recoveryScript.includes('$env:DATABASE_FILE = $TempDb'), "Backup rehearsal must restore only into a disposable database.");
+  assert(recoveryScript.includes("$BackupHashBefore") && recoveryScript.includes("$BackupHashAfter"), "Backup rehearsal must confirm the source backup is unchanged.");
   const acceptance = fs.readFileSync(path.join(root, "scripts/acceptance-check.ps1"), "utf8");
   assert(acceptance.includes('[ValidateSet("owner", "staff")]'), "Acceptance script must support owner and staff roles.");
   assert(acceptance.includes('if ($ExpectedRole -eq "owner")'), "Acceptance script must separate owner-only endpoints.");
   assert(acceptance.includes('"/api/payments","/api/shifts","/api/bank-accounts"'), "Staff acceptance must cover key operational read endpoints.");
+  assert(acceptance.includes('"/api/accounting/opening-balances","/api/accounting/bank-reconciliations","/api/moniepoint/status"'), "Owner acceptance must cover launch readiness APIs.");
+  const accounting = fs.readFileSync(path.join(root, "server/accounting.js"), "utf8");
+  assert(accounting.includes("idx_single_opening_balance"), "Only one opening-balance journal may be posted.");
+  assert(accounting.includes("bank_reconciliations"), "Bank statement reconciliation records must be supported.");
+  assert(accounting.includes("accounting_account_id"), "Each bank account must map to its own ledger account.");
+  const moniepoint = fs.readFileSync(path.join(root, "server/moniepoint.js"), "utf8");
+  assert(moniepoint.includes("/v1/introspect") && moniepoint.includes("/v1/transactions/merchants/"), "Moniepoint introspection and status lookup must use the documented endpoints.");
   const peerCheck = fs.readFileSync(path.join(root, "scripts/peer-network-check.ps1"), "utf8");
-  assert(peerCheck.includes('$ExpectedVersion = "0.8.3"'), "Peer preflight must check the current release version.");
+  assert(peerCheck.includes('$ExpectedVersion = "0.9.0"'), "Peer preflight must check the current release version.");
   console.log("Launch-readiness regression checks passed: safe restore, retained pre-restore copy, invalid backup rejection and role-specific device acceptance.");
 } finally {
   fs.rmSync(temp, { recursive: true, force: true });
