@@ -1,4 +1,4 @@
-# Warkfin Business OS — v0.8.2 session-revocation security hotfix
+# Warkfin Business OS — v0.8.3 session-revocation security hotfix
 
 A local-first operations application for **Warkfin ICT Center**.
 
@@ -9,7 +9,7 @@ A local-first operations application for **Warkfin ICT Center**.
 - WhatsApp / Call: 08166017588
 - Public sign-off: Rt. Hon. Warkfin Emmanuel
 
-## v0.8.2 session-revocation security hotfix
+## v0.8.3 session-revocation security hotfix
 
 - Every request made with an existing login session now re-checks the user's current database account status.
 - When an owner deactivates a staff account, that user's existing session is destroyed on the next request and the browser cookie is cleared.
@@ -184,3 +184,8 @@ For NetBird remote access, retain a separate Windows Firewall rule restricted to
 - [Moniepoint integration plan](docs/MONIEPOINT-INTEGRATION-PLAN.md)
 
 For staff device checks, run `scripts/peer-network-check.ps1` followed by `scripts/acceptance-check.ps1 -ExpectedRole staff` against the HP host's private NetBird address. Staff must use their own accounts. The owner acceptance command uses `-ExpectedRole owner`. These checks are read-only except for normal login/logout audit entries.
+
+
+## HTTPS deployment configuration
+
+The session cookie remains compatible with the current private HTTP-over-NetBird pilot by default. For a deployment that terminates TLS in a trusted reverse proxy, set `SESSION_COOKIE_SECURE=true` and `TRUST_PROXY=true` in the host's local environment. Enable these only after HTTPS is correctly configured end-to-end; setting the Secure cookie flag while serving plain HTTP will prevent browsers from sending the login cookie. Never commit the host's .env file.
