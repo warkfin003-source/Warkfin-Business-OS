@@ -74,6 +74,13 @@ try {
   });
   assert.equal(paymentJournalId,duplicateJournalId,"Repeated source posting must reuse the original journal");
   assert.equal(db.prepare("SELECT COUNT(*) n FROM journal_entries WHERE source_type='payment' AND source_id=501").get().n,1);
+  const defaultDateJournal = postOperationalJournal(db, {
+    sourceType:"expense",sourceId:502,userId:owner.id,memo:"Default WAT date test",
+    lines:[{code:"5100",debit:100,credit:0},{code:"1000",debit:0,credit:100}]
+  });
+  const expectedWAT = new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Lagos",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+  assert.equal(db.prepare("SELECT entry_date FROM journal_entries WHERE id=?").get(defaultDateJournal).entry_date,expectedWAT,
+    "Operational journal posting without an explicit date must default to the current Africa/Lagos business date.");
   assert.equal(cashAccountCode("pos",9),"1010");
   assert.equal(cashAccountCode("transfer",9),"1020");
   assert.equal(cashAccountCode("cash",null),"1000");
