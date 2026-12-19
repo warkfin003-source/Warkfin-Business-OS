@@ -115,7 +115,7 @@ function ensureBankAccountLedgerMapping(db, bankAccountId) {
 }
 
 function bankBookBalance(db, bankAccountId, statementDate) {
-  const row = db.prepare(\`
+  const row = db.prepare(`
     SELECT a.opening_balance
       + COALESCE((SELECT SUM(amount) FROM payments WHERE account_id=a.id AND method IN ('transfer','pos') AND date(created_at,'+1 hour')<=?),0)
       + COALESCE((SELECT SUM(amount) FROM debt_payments WHERE account_id=a.id AND method IN ('transfer','pos') AND date(created_at,'+1 hour')<=?),0)
@@ -124,7 +124,7 @@ function bankBookBalance(db, bankAccountId, statementDate) {
       - COALESCE((SELECT SUM(amount) FROM payment_refunds WHERE account_id=a.id AND method IN ('transfer','pos') AND date(created_at,'+1 hour')<=?),0)
       - COALESCE((SELECT SUM(amount) FROM supplier_payments WHERE account_id=a.id AND method IN ('transfer','pos') AND date(created_at,'+1 hour')<=?),0) balance
     FROM bank_accounts a WHERE a.id=?
-  \`).get(statementDate,statementDate,statementDate,statementDate,statementDate,statementDate,bankAccountId);
+  `).get(statementDate,statementDate,statementDate,statementDate,statementDate,statementDate,bankAccountId);
   if (!row) throw new Error("Bank account not found.");
   return money(row.balance);
 }
