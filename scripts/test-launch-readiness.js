@@ -70,7 +70,7 @@ try {
   assert(acceptance.includes('if ($ExpectedRole -eq "owner")'), "Acceptance script must separate owner-only endpoints.");
   assert(acceptance.includes('"/api/payments","/api/shifts","/api/bank-accounts"'), "Staff acceptance must cover key operational read endpoints.");
   const peerCheck = fs.readFileSync(path.join(root, "scripts/peer-network-check.ps1"), "utf8");
-  assert(peerCheck.includes('$ExpectedVersion = "0.8.3"'), "Peer preflight must check the current release version.");
+  assert(peerCheck.includes('$ExpectedVersion = "0.9.0"'), "Peer preflight must check the current release version.");
   console.log("Launch-readiness regression checks passed: safe restore, retained pre-restore copy, invalid backup rejection and role-specific device acceptance.");
 } finally {
   fs.rmSync(temp, { recursive: true, force: true });
