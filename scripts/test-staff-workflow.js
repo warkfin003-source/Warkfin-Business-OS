@@ -63,7 +63,7 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
     await call("POST","/api/auth/login",{email:env.BOOTSTRAP_OWNER_EMAIL,password:env.BOOTSTRAP_OWNER_PASSWORD},200);
     const bank=await call("POST","/api/bank-accounts",{bank_name:"Test Bank",account_name:"Warkfin Test Account",account_number:"1234567890",opening_balance:10000},201);
-    assert.match(bank.data.ledger_account_code,/^102\\d{4,}$/,"New bank account must receive its own ledger account.");
+    assert.match(bank.data.ledger_account_code,/^102\d{4,}$/,"New bank account must receive its own ledger account.");
     const reconciliation=await call("POST","/api/accounting/bank-reconciliations",{bank_account_id:bank.data.id,statement_date:"2099-12-31",statement_balance:10000,notes:"Automated reconciliation test"},201);
     assert.equal(reconciliation.data.status,"matched");
     assert.equal(reconciliation.data.variance,0);
