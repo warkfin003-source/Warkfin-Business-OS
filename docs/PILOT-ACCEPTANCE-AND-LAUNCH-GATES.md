@@ -1,6 +1,6 @@
 # Warkfin Business OS — Launch readiness and device acceptance
 
-This document distinguishes automated evidence from actions that require staff devices, owner-approved source records or payment-provider access. The v0.8.3 application and `.env` must remain untouched during development and acceptance.
+This document distinguishes automated evidence from actions that require staff devices, owner-approved source records or payment-provider access. The v0.9.0 application and `.env` must remain untouched during development and acceptance.
 
 ## 1. Host acceptance
 
