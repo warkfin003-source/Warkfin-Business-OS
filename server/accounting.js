@@ -466,7 +466,8 @@ function registerAccountingRoutes(app, { db, requireAuth, requireOwner, audit, t
 
   app.get("/api/accounting/opening-balances", requireAuth, requireOwner, (req,res) => {
     const entry = db.prepare("SELECT id,entry_no,entry_date,memo,posted_at FROM journal_entries WHERE source_type='opening_balance' LIMIT 1").get();
-    res.json({ configured: !!entry, entry: entry || null });
+    const journalCount = db.prepare("SELECT COUNT(*) n FROM journal_entries").get().n;
+    res.json({ configured: !!entry, entry: entry || null, has_journals: journalCount > 0, can_post: !entry && journalCount === 0 });
   });
 
   app.post("/api/accounting/opening-balances", requireAuth, requireOwner, (req,res) => {
