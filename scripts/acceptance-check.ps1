@@ -32,12 +32,14 @@ $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
 try {
   $plainPassword = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
   $body = @{ email = $loginEmail; password = $plainPassword } | ConvertTo-Json
+  $login = $null
   try {
     $login = Invoke-RestMethod -Uri "$BaseUrl/api/auth/login" -Method Post -WebSession $Session -ContentType "application/json" -Body $body -TimeoutSec 20
-    Add-Result "Account sign-in" ($login.user.role -eq $ExpectedRole) ("Authenticated role: " + $login.user.role)
-    if ($login.user.role -ne $ExpectedRole) { throw "Expected role '$ExpectedRole' but received '$($login.user.role)'." }
+    $roleOk = ($login.user.role -eq $ExpectedRole)
+    Add-Result "Account sign-in" $roleOk ("Authenticated role: " + $login.user.role)
+    if (!$roleOk) { throw "Expected role '$ExpectedRole' but received '$($login.user.role)'." }
   } catch {
-    Add-Result "Account sign-in" $false $_.Exception.Message
+    if (!$login) { Add-Result "Account sign-in" $false $_.Exception.Message }
     throw "Account sign-in failed or the account has the wrong role. Credentials are not saved by this script."
   }
 } finally {
