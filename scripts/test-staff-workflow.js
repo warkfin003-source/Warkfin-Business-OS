@@ -63,13 +63,12 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
     await call("POST","/api/auth/logout",{},200);
 
     await call("POST","/api/auth/login",{email:"workflow-staff@warkfin.local",password:"Staff-Test-Password-123!"},200);
+    const shift=await call("POST","/api/shifts/start",{opening_float:5000,opening_note:"Automated acceptance"},201);
     const customer=await call("POST","/api/customers",{name:"Acceptance Test Customer",phone:"08000000000"},201);
     const job=await call("POST","/api/jobs",{customer_id:customer.data.id,description:"Acceptance test print job",quantity:1,unit_price:1500},201);
     await call("POST","/api/payments",{job_id:job.data.id,amount:1500,method:"cash",reference:"STAFF-WORKFLOW-TEST"},201);
     const payments=await call("GET","/api/payments",undefined,200);
     assert(Array.isArray(payments.data)&&payments.data.length===1,"Staff payment should be visible in payment history.");
-
-    const shift=await call("POST","/api/shifts/start",{opening_float:5000,opening_note:"Automated acceptance"},201);
     const close=await call("POST","/api/shifts/"+shift.data.id+"/close",{counted_cash:6500,closing_note:"Automated acceptance"},200);
     assert.equal(close.data.expected_cash,6500);
     assert.equal(close.data.variance,0);
