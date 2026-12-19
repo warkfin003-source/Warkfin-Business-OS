@@ -71,6 +71,62 @@ function installAccountingSchema(db) {
   const insert = db.prepare("INSERT OR IGNORE INTO accounting_accounts(code,name,account_type,subtype,normal_side,system_account) VALUES(?,?,?,?,?,1)");
   const seed = db.transaction(rows => rows.forEach(row => insert.run(...row)));
   seed(DEFAULT_ACCOUNTS);
+  const bankTable = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bank_accounts'").get();
+  if (bankTable) {
+    const columns = db.prepare("PRAGMA table_info(bank_accounts)").all().map(x => x.name);
+    if (!columns.includes("accounting_account_id")) {
+      db.exec("ALTER TABLE bank_accounts ADD COLUMN accounting_account_id INTEGER REFERENCES accounting_accounts(id)");
+    }
+    const bankRows = db.prepare("SELECT id FROM bank_accounts WHERE accounting_account_id IS NULL ORDER BY id").all();
+    for (const row of bankRows) ensureBankAccountLedgerMapping(db, row.id);
+  }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS bank_reconciliations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      bank_account_id INTEGER NOT NULL REFERENCES bank_accounts(id),
+      statement_date TEXT NOT NULL,
+      statement_balance REAL NOT NULL,
+      book_balance REAL NOT NULL,
+      variance REAL NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('matched','review')),
+      notes TEXT,
+      created_by INTEGER REFERENCES users(id),
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(bank_account_id,statement_date)
+    );
+  `);
+}
+
+
+function ensureBankAccountLedgerMapping(db, bankAccountId) {
+  const bank = db.prepare("SELECT id,bank_name,account_name,account_number,accounting_account_id FROM bank_accounts WHERE id=?").get(Number(bankAccountId));
+  if (!bank) throw new Error("Bank account not found.");
+  if (bank.accounting_account_id) {
+    const mapped = db.prepare("SELECT id,code FROM accounting_accounts WHERE id=?").get(bank.accounting_account_id);
+    if (mapped) return mapped;
+  }
+  let code = String(1020000 + Number(bank.id));
+  while (db.prepare("SELECT 1 FROM accounting_accounts WHERE code=?").get(code)) code = String(Number(code) + 1);
+  const suffix = String(bank.account_number || "").slice(-4);
+  const name = (bank.bank_name + " - " + bank.account_name + (suffix ? " (..."+suffix+")" : "")).slice(0,120);
+  const result = db.prepare("INSERT INTO accounting_accounts(code,name,account_type,subtype,normal_side,system_account) VALUES(?,?,'asset','bank','debit',0)").run(code,name);
+  db.prepare("UPDATE bank_accounts SET accounting_account_id=? WHERE id=?").run(result.lastInsertRowid,bank.id);
+  return { id: result.lastInsertRowid, code };
+}
+
+function bankBookBalance(db, bankAccountId, statementDate) {
+  const row = db.prepare(\`
+    SELECT a.opening_balance
+      + COALESCE((SELECT SUM(amount) FROM payments WHERE account_id=a.id AND method IN ('transfer','pos') AND date(created_at,'+1 hour')<=?),0)
+      + COALESCE((SELECT SUM(amount) FROM debt_payments WHERE account_id=a.id AND method IN ('transfer','pos') AND date(created_at,'+1 hour')<=?),0)
+      - COALESCE((SELECT SUM(amount) FROM expenses WHERE account_id=a.id AND method IN ('transfer','pos') AND date(created_at,'+1 hour')<=?),0)
+      - COALESCE((SELECT SUM(total) FROM purchases WHERE account_id=a.id AND method IN ('transfer','pos') AND date(created_at,'+1 hour')<=?),0)
+      - COALESCE((SELECT SUM(amount) FROM payment_refunds WHERE account_id=a.id AND method IN ('transfer','pos') AND date(created_at,'+1 hour')<=?),0)
+      - COALESCE((SELECT SUM(amount) FROM supplier_payments WHERE account_id=a.id AND method IN ('transfer','pos') AND date(created_at,'+1 hour')<=?),0) balance
+    FROM bank_accounts a WHERE a.id=?
+  \`).get(statementDate,statementDate,statementDate,statementDate,statementDate,statementDate,bankAccountId);
+  if (!row) throw new Error("Bank account not found.");
+  return money(row.balance);
 }
 
 const validDate = value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + "T00:00:00Z"));
@@ -114,9 +170,15 @@ function postOperationalJournal(db, { sourceType, sourceId, memo, userId, lines,
   return result.lastInsertRowid;
 }
 
-function cashAccountCode(method, accountId) {
+function cashAccountCode(method, accountId, db) {
   if (method === "pos") return "1010";
-  if (method === "transfer" || (method === "other" && accountId)) return "1020";
+  if (method === "transfer" || (method === "other" && accountId)) {
+    if (accountId && db) {
+      const mapped = db.prepare("SELECT a.code FROM bank_accounts b JOIN accounting_accounts a ON a.id=b.accounting_account_id WHERE b.id=?").get(Number(accountId));
+      if (mapped) return mapped.code;
+    }
+    return "1020";
+  }
   return "1000";
 }
 
@@ -360,6 +422,36 @@ function registerAccountingRoutes(app, { db, requireAuth, requireOwner, audit, t
     res.json({from,to,rows,net_change_in_cash:net,note:"Cash movement report from posted journals only; opening and closing cash balances require verified opening entries."});
   });
 
+  app.get("/api/accounting/bank-reconciliations", requireAuth, requireOwner, (req,res) => {
+    const accountId = req.query.account_id ? Number(req.query.account_id) : null;
+    const rows = accountId
+      ? db.prepare("SELECT r.*,b.bank_name,b.account_name FROM bank_reconciliations r JOIN bank_accounts b ON b.id=r.bank_account_id WHERE r.bank_account_id=? ORDER BY r.statement_date DESC,r.id DESC LIMIT 200").all(accountId)
+      : db.prepare("SELECT r.*,b.bank_name,b.account_name FROM bank_reconciliations r JOIN bank_accounts b ON b.id=r.bank_account_id ORDER BY r.statement_date DESC,r.id DESC LIMIT 200").all();
+    res.json(rows);
+  });
+
+  app.post("/api/accounting/bank-reconciliations", requireAuth, requireOwner, (req,res) => {
+    const b = req.body || {};
+    const accountId = Number(b.bank_account_id);
+    const statementDate = b.statement_date;
+    const statementBalance = Number(b.statement_balance);
+    if (!Number.isInteger(accountId) || accountId <= 0 || !validDate(statementDate) || !Number.isFinite(statementBalance)) {
+      return res.status(400).json({error:"Select a bank account and enter a valid statement date and balance."});
+    }
+    try {
+      const bookBalance = bankBookBalance(db,accountId,statementDate);
+      const variance = money(statementBalance-bookBalance);
+      const status = Math.abs(variance) < 0.01 ? "matched" : "review";
+      const result = db.prepare("INSERT INTO bank_reconciliations(bank_account_id,statement_date,statement_balance,book_balance,variance,status,notes,created_by) VALUES(?,?,?,?,?,?,?,?)")
+        .run(accountId,statementDate,statementBalance,bookBalance,variance,status,String(b.notes||"").trim().slice(0,1000)||null,req.session.user.id);
+      audit?.(req.session.user.id,"reconcile","bank_account",accountId,{statement_date:statementDate,statement_balance:statementBalance,book_balance:bookBalance,variance,status});
+      res.status(201).json({id:result.lastInsertRowid,bank_account_id:accountId,statement_date:statementDate,statement_balance:statementBalance,book_balance:bookBalance,variance,status,note:"This reconciliation compares recorded operational movements; it does not create or alter accounting journals."});
+    } catch(error) {
+      if (String(error.message).includes("UNIQUE")) return res.status(409).json({error:"A reconciliation for this bank account and statement date already exists."});
+      res.status(400).json({error:error.message||"Bank reconciliation could not be saved."});
+    }
+  });
+
   app.get("/api/accounting/opening-balances", requireAuth, requireOwner, (req,res) => {
     const entry = db.prepare("SELECT id,entry_no,entry_date,memo,posted_at FROM journal_entries WHERE source_type='opening_balance' LIMIT 1").get();
     res.json({ configured: !!entry, entry: entry || null });
@@ -394,4 +486,4 @@ function registerAccountingRoutes(app, { db, requireAuth, requireOwner, audit, t
   });
 }
 
-module.exports = { installAccountingSchema, registerAccountingRoutes, postOperationalJournal, createOpeningBalanceJournal, cashAccountCode, expenseAccountCode };
+module.exports = { installAccountingSchema, registerAccountingRoutes, postOperationalJournal, createOpeningBalanceJournal, ensureBankAccountLedgerMapping, bankBookBalance, cashAccountCode, expenseAccountCode };
