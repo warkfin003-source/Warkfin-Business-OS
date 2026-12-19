@@ -2,7 +2,7 @@
 
 ## Current status
 
-Warkfin Business OS v0.8.3 records POS payments manually. It does not initiate terminal payments, query Moniepoint transaction outcomes or consume Moniepoint webhooks. Do not describe the current system as API-integrated.
+Warkfin Business OS v0.9.0 records POS payments manually. It does not initiate terminal payments, query Moniepoint transaction outcomes or consume Moniepoint webhooks. Do not describe the current system as API-integrated.
 
 ## Verified API contract baseline
 
