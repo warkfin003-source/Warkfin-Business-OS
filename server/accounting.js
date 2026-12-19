@@ -129,6 +129,18 @@ function bankBookBalance(db, bankAccountId, statementDate) {
   return money(row.balance);
 }
 
+const currentDateWAT = () => {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Lagos",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(new Date());
+  return parts.find(x => x.type === "year").value + "-" +
+    parts.find(x => x.type === "month").value + "-" +
+    parts.find(x => x.type === "day").value;
+};
+
 const validDate = value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + "T00:00:00Z"));
 const round2 = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const money = n => round2(n || 0);
@@ -158,7 +170,7 @@ function postOperationalJournal(db, { sourceType, sourceId, memo, userId, lines,
   const credits = money(normalized.reduce((sum,line)=>sum+line.credit,0));
   if (debits <= 0 || Math.abs(debits-credits) > 0.009) throw new Error("Operational accounting journal is not balanced.");
 
-  const date = entryDate || todayWAT();
+  const date = entryDate || currentDateWAT();
   if (!validDate(date)) throw new Error("Operational accounting date is invalid.");
   const next = db.prepare("SELECT COALESCE(MAX(id),0)+1 n FROM journal_entries").get().n;
   const entryNo = "JE-" + String(next).padStart(7,"0");
